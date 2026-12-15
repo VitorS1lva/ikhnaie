@@ -1,0 +1,31 @@
+# Configuração do Ikhnaie.
+# O arquivo usado de verdade é o config.toml (criado a partir deste na primeira
+# execução). Depois de editar, digite "recarregar" no console.
+
+[jira]
+# Endereço do seu Jira (ex.: "suaempresa.atlassian.net").
+site = ""
+# E-mail da sua conta Atlassian.
+email = ""
+# Crie em https://id.atlassian.com/manage-profile/security/api-tokens
+# Não compartilhe nem versione.
+token = ""
+# Quais cards monitorar, na linguagem de busca do Jira (JQL).
+# Mantenha as aspas simples por fora: assim o JQL pode ter aspas duplas.
+# Outro exemplo, cards de um projeto ainda sem responsável:
+#   'project = ABC AND assignee IS EMPTY AND statusCategory != Done'
+jql = 'assignee = currentUser() AND statusCategory != Done'
+# De quantos em quantos segundos o Jira é consultado (15 a 3600).
+intervalo_segundos = 30
+
+[popup]
+# 0 = o popup fica na tela até você fechar.
+fechar_apos_segundos = 0
+# Quantos popups aparecem ao mesmo tempo; os demais esperam na fila (1 a 6).
+maximo_visiveis = 3
+som = true
+
+[log]
+# TRACE, DEBUG, INFO, WARNING, ERROR ou CRITICAL.
+# Em TRACE o conteúdo completo dos cards novos também vai para o log.
+nivel = "TRACE"

@@ -1,0 +1,222 @@
+"""Popups dos cards, empilhados no canto inferior direito. Só na thread principal."""
+from __future__ import annotations
+
+import ctypes
+import os
+import tkinter as tk
+import winsound
+from collections import deque
+from ctypes import wintypes
+
+from . import caminhos, registro
+from .card import Card, url_segura
+from .config import Config
+
+log = registro.obter("popup")
+
+FUNDO, BORDA, TEXTO, SUAVE = "#161514", "#3A3733", "#F2EEE4", "#A8A297"
+BOTAO, BOTAO_ATIVO = "#2A2825", "#3A3733"
+LARGURA, MARGEM, LINHAS_MAX, LINKS_MAX = 420, 12, 14, 3
+ESCALAS = (100, 125, 150, 175, 200, 250, 300)  # assets/popup-*.png
+
+user32 = ctypes.WinDLL("user32")
+user32.GetAncestor.restype = wintypes.HWND
+user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+user32.SetWindowLongPtrW.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
+
+
+def _area_util() -> wintypes.RECT:
+    """Tela principal sem a barra de tarefas."""
+    r = wintypes.RECT()
+    user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0)
+    return r
+
+
+class Popups:
+    def __init__(self, raiz: tk.Tk, cfg: Config) -> None:
+        self.raiz, self.cfg = raiz, cfg
+        self.escala = raiz.winfo_fpixels("1i") / 96
+        self._abertos: list[Popup] = []
+        self._fila: deque[Card] = deque()
+        pct = min(ESCALAS, key=lambda p: abs(p - self.escala * 100))
+        self.simbolo = tk.PhotoImage(master=raiz, file=str(caminhos.ASSETS / f"popup-{pct}.png"))
+
+    def px(self, n: float) -> int:
+        return round(n * self.escala)
+
+    def mostrar(self, card: Card) -> None:
+        self._fila.append(card)
+        self._avancar(som=True)
+
+    def fechou(self, popup: Popup) -> None:
+        self._abertos.remove(popup)
+        self._avancar()
+
+    def fechar_todos(self) -> None:
+        self._fila.clear()
+        for p in list(self._abertos):
+            p.fechar()
+
+    def _avancar(self, som: bool = False) -> None:
+        """Abre o que couber da fila e reposiciona a pilha."""
+        abriu = False
+        while self._fila and len(self._abertos) < self.cfg.max_visiveis:
+            card = self._fila.popleft()
+            try:
+                novo = Popup(self, card)
+            except Exception:
+                log.exception("Falha ao abrir o popup de %r", card.titulo)
+                continue
+            area = _area_util()
+            ocupado = sum(p.altura + self.px(MARGEM) for p in self._abertos)
+            if self._abertos and ocupado + novo.altura + self.px(MARGEM) > area.bottom - area.top:
+                novo.janela.destroy()  # não cabe na tela: espera alguém fechar
+                self._fila.appendleft(card)
+                break
+            self._abertos.append(novo)
+            novo.agendar_fechamento()
+            abriu = True
+            log.debug("Popup aberto: %s", card.titulo)
+        for p in self._abertos:
+            p.avisar_fila(len(self._fila) if p is self._abertos[0] else 0)
+        self._posicionar()
+        if abriu and som and self.cfg.som:
+            winsound.PlaySound("SystemNotification", winsound.SND_ALIAS | winsound.SND_ASYNC)
+
+    def _posicionar(self) -> None:
+        area, m = _area_util(), self.px(MARGEM)
+        y = area.bottom
+        for p in self._abertos:
+            y -= p.altura + m
+            p.janela.geometry(f"{self.px(LARGURA)}x{p.altura}"
+                              f"+{area.right - self.px(LARGURA) - m}+{y}")
+
+
+class Popup:
+    def __init__(self, dono: Popups, card: Card) -> None:
+        self.dono, self.card = dono, card
+        px = dono.px
+        j = self.janela = tk.Toplevel(dono.raiz, bg=BORDA)
+        j.withdraw()
+        j.overrideredirect(True)
+        j.attributes("-topmost", True)
+        j.title("Ikhnaie: " + card.titulo)
+        self._preparar_janela()
+        corpo = tk.Frame(j, bg=FUNDO, padx=px(16), pady=px(14))
+        corpo.pack(fill="both", expand=True, padx=1, pady=1)
+
+        topo = tk.Frame(corpo, bg=FUNDO)
+        topo.pack(fill="x")
+        tk.Label(topo, image=dono.simbolo, bg=FUNDO, bd=0).pack(side="left", padx=(0, px(10)))
+        fechar = tk.Label(topo, text="✕", bg=FUNDO, fg=SUAVE, font=("Segoe UI", 11),
+                          cursor="hand2", padx=px(6))
+        fechar.pack(side="right")
+        fechar.bind("<Button-1>", lambda _: self.fechar())
+        origem = "  ·  ".join(p for p in (card.origem or "Ikhnaie",
+                                          card.autor, f"{card.quando:%d/%m %H:%M}") if p)
+        self._rotulo(topo, origem, 9, SUAVE).pack(side="left", fill="x", expand=True)
+
+        interno = px(LARGURA) - 2 * px(16) - 2
+        self._rotulo(corpo, card.titulo, 12, TEXTO, "bold", wraplength=interno).pack(
+            fill="x", pady=(px(10), 0))
+        if card.campos or card.texto:
+            self._conteudo(corpo, interno)
+
+        rodape = tk.Frame(corpo, bg=FUNDO)
+        rodape.pack(fill="x", pady=(px(12), 0))
+        if card.permalink:
+            self._botao(rodape, "Abrir no Jira", lambda: self._abrir(card.permalink))
+        for rotulo, url in card.links[:LINKS_MAX - bool(card.permalink)]:
+            curto = rotulo if len(rotulo) <= 18 else rotulo[:17] + "…"
+            self._botao(rodape, curto, lambda u=url: self._abrir(u))
+        self._botao(rodape, "Copiar", self._copiar)
+
+        self._fila = self._rotulo(corpo, "", 9, SUAVE)
+        self._fila.configure(cursor="hand2")
+        self._fila.bind("<Button-1>", lambda _: dono.fechar_todos())
+        self._medir()
+
+    def _preparar_janela(self) -> None:
+        """Abre fora da tela: o Tk só calcula quebras de linha em janelas já exibidas."""
+        j, px = self.janela, self.dono.px
+        j.geometry(f"{px(LARGURA)}x{px(1500)}+-20000+0")
+        j.update_idletasks()
+        hwnd = wintypes.HWND(user32.GetAncestor(wintypes.HWND(j.winfo_id()), 2))
+        # NOACTIVATE: o popup não rouba o foco de quem está digitando em outra janela
+        estilo = user32.GetWindowLongPtrW(hwnd, -20) | 0x08000000 | 0x00000080
+        user32.SetWindowLongPtrW(hwnd, -20, estilo)
+        redondo = ctypes.c_int(2)  # cantos arredondados do Windows 11
+        ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(hwnd, 33, ctypes.byref(redondo), 4)
+        j.deiconify()
+
+    def _medir(self) -> None:
+        self.janela.update_idletasks()
+        self.altura = self.janela.winfo_reqheight()
+
+    @staticmethod
+    def _rotulo(pai, texto, tamanho, cor, peso="normal", **extra) -> tk.Label:
+        return tk.Label(pai, text=texto, bg=FUNDO, fg=cor, font=("Segoe UI", tamanho, peso),
+                        anchor="w", justify="left", bd=0, padx=0, **extra)
+
+    def _conteudo(self, pai: tk.Frame, largura: int) -> None:
+        px = self.dono.px
+        quadro = tk.Frame(pai, bg=FUNDO, width=largura, height=px(400))
+        quadro.pack(fill="x", pady=(px(8), 0))
+        quadro.pack_propagate(False)
+        t = tk.Text(quadro, bg=FUNDO, fg=TEXTO, bd=0, highlightthickness=0, wrap="word",
+                    font=("Segoe UI", 10), padx=0, pady=0, cursor="arrow", spacing3=px(2),
+                    selectbackground="#4A4640", selectforeground=TEXTO)
+        t.pack(fill="both", expand=True)
+        t.tag_configure("rotulo", foreground=SUAVE)
+        for i, (rotulo, valor) in enumerate(self.card.campos):
+            t.insert("end", ("\n" if i else "") + rotulo + "  ", "rotulo", valor, "")
+        if self.card.texto:
+            t.insert("end", ("\n\n" if self.card.campos else "") + self.card.texto)
+        t.configure(state="disabled")
+
+        # A altura acompanha o texto até LINHAS_MAX; depois disso, rola com o mouse
+        quadro.update_idletasks()
+        total = int(t.tk.call(t, "count", "-update", "-ypixels", "1.0", "end"))
+        linha = int(t.tk.call("font", "metrics", t.cget("font"), "-linespace")) + px(2)
+        quadro.configure(height=min(total, linha * LINHAS_MAX))
+        if total > linha * LINHAS_MAX:
+            self._rotulo(pai, "Role para ver o restante", 9, SUAVE).pack(fill="x",
+                                                                        pady=(px(4), 0))
+
+    def _botao(self, pai: tk.Frame, texto: str, acao) -> None:
+        px = self.dono.px
+        b = tk.Label(pai, text=texto, bg=BOTAO, fg=TEXTO, font=("Segoe UI", 9), padx=px(10),
+                     pady=px(5), cursor="hand2")
+        b.pack(side="left", padx=(0, px(6)))
+        b.bind("<Enter>", lambda _: b.configure(bg=BOTAO_ATIVO))
+        b.bind("<Leave>", lambda _: b.configure(bg=BOTAO))
+        b.bind("<Button-1>", lambda _: acao())
+
+    def agendar_fechamento(self) -> None:
+        if self.dono.cfg.fechar_apos:
+            self.janela.after(self.dono.cfg.fechar_apos * 1000, self.fechar)
+
+    def avisar_fila(self, quantos: int) -> None:
+        if quantos:
+            self._fila.configure(text=f"Mais {quantos} na fila. Clique para fechar todos")
+            self._fila.pack(fill="x", pady=(self.dono.px(10), 0))
+        else:
+            self._fila.pack_forget()
+        self._medir()
+
+    def fechar(self) -> None:
+        if self.janela.winfo_exists():
+            self.janela.destroy()
+            self.dono.fechou(self)
+
+    def _abrir(self, url: str) -> None:
+        if url_segura(url):  # nunca entrega ao Windows algo que não seja uma página
+            log.info("Abrindo link do card no navegador")
+            os.startfile(url)
+
+    def _copiar(self) -> None:
+        c = self.card
+        partes = [c.titulo, *(f"{r}: {v}" for r, v in c.campos), c.texto,
+                  *(u for _, u in c.links), c.permalink]
+        self.dono.raiz.clipboard_clear()
+        self.dono.raiz.clipboard_append("\n".join(p for p in partes if p))
