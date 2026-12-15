@@ -22,7 +22,7 @@ def abrir_console() -> None:
     """Abre uma janela nova de console, de preferência no Windows Terminal."""
     comando = [_python(com_janela=True), "-m", "ikhnaie", "console"]
     if wt := shutil.which("wt.exe"):
-        subprocess.Popen([wt, "-w", "new", "--size", "116,36", "nt", "--title", "Ikhnaie",
+        subprocess.Popen([wt, "-w", "new", "--size", "116,42", "nt", "--title", "Ikhnaie",
                           "--suppressApplicationTitle", "-d", str(caminhos.RAIZ), *comando])
     else:
         subprocess.Popen(comando, cwd=caminhos.RAIZ, creationflags=CREATE_NEW_CONSOLE)
@@ -72,7 +72,7 @@ def encerrar() -> int:
     except OSError:
         print("O Ikhnaie não está em execução.")
         return 0
-    canal.enviar({"cmd": "texto", "texto": "encerrar"})
+    canal.enviar({"cmd": "encerrar"})
     try:
         while True:  # o daemon fecha a conexão quando termina
             canal.receber()

@@ -7,6 +7,7 @@ import tkinter as tk
 import winsound
 from collections import deque
 from ctypes import wintypes
+from typing import Callable
 
 from . import caminhos, registro
 from .card import Card, url_segura
@@ -15,8 +16,12 @@ from .config import Config
 log = registro.obter("popup")
 
 FUNDO, BORDA, TEXTO, SUAVE = "#161514", "#3A3733", "#F2EEE4", "#A8A297"
-BOTAO, BOTAO_ATIVO = "#2A2825", "#3A3733"
-LARGURA, MARGEM, LINHAS_MAX, LINKS_MAX = 420, 12, 14, 3
+BOTAO, BOTAO_ATIVO, APAGADO = "#2A2825", "#3A3733", "#6E6961"
+DOURADO = "#BEA678"
+LARGURA, MARGEM, LINHAS_MAX, LINKS_MAX = 460, 12, 10, 3
+
+# (deu certo?, mensagem)
+AoTerminar = Callable[[bool, str], None]
 ESCALAS = (100, 125, 150, 175, 200, 250, 300)  # assets/popup-*.png
 
 user32 = ctypes.WinDLL("user32")
@@ -33,8 +38,11 @@ def _area_util() -> wintypes.RECT:
 
 
 class Popups:
-    def __init__(self, raiz: tk.Tk, cfg: Config) -> None:
-        self.raiz, self.cfg = raiz, cfg
+    """`atrelar(card, ao_terminar)` não pode bloquear e deve responder na thread principal."""
+
+    def __init__(self, raiz: tk.Tk, cfg: Config,
+                 atrelar: Callable[[Card, AoTerminar], None]) -> None:
+        self.raiz, self.cfg, self.atrelar = raiz, cfg, atrelar
         self.escala = raiz.winfo_fpixels("1i") / 96
         self._abertos: list[Popup] = []
         self._fila: deque[Card] = deque()
@@ -45,6 +53,9 @@ class Popups:
         return round(n * self.escala)
 
     def mostrar(self, card: Card) -> None:
+        if card.id and any(c.id == card.id for c in
+                           [*self._fila, *(p.card for p in self._abertos)]):
+            return  # o aviso deste card ainda está na tela ou na fila
         self._fila.append(card)
         self._avancar(som=True)
 
@@ -60,7 +71,7 @@ class Popups:
     def _avancar(self, som: bool = False) -> None:
         """Abre o que couber da fila e reposiciona a pilha."""
         abriu = False
-        while self._fila and len(self._abertos) < self.cfg.max_visiveis:
+        while self._fila and len(self._abertos) < self.cfg.popup_maximo:
             card = self._fila.popleft()
             try:
                 novo = Popup(self, card)
@@ -74,7 +85,7 @@ class Popups:
                 self._fila.appendleft(card)
                 break
             self._abertos.append(novo)
-            novo.agendar_fechamento()
+            novo.comecar()
             abriu = True
             log.debug("Popup aberto: %s", card.titulo)
         for p in self._abertos:
@@ -111,19 +122,32 @@ class Popup:
         fechar = tk.Label(topo, text="✕", bg=FUNDO, fg=SUAVE, font=("Segoe UI", 11),
                           cursor="hand2", padx=px(6))
         fechar.pack(side="right")
-        fechar.bind("<Button-1>", lambda _: self.fechar())
+        fechar.bind("<Button-1>", lambda _: self._nada("fechado pelo usuário")
+                    if card.acoes else self.fechar())
         origem = "  ·  ".join(p for p in (card.origem or "Ikhnaie",
                                           card.autor, f"{card.quando:%d/%m %H:%M}") if p)
         self._rotulo(topo, origem, 9, SUAVE).pack(side="left", fill="x", expand=True)
 
         interno = px(LARGURA) - 2 * px(16) - 2
+        if card.lembrete:
+            dono_atual = f"com {card.responsavel}" if card.responsavel else "sem responsável"
+            self._rotulo(corpo, f"Lembrete: este card continua {dono_atual}", 9, DOURADO).pack(
+                fill="x", pady=(px(10), 0))
         self._rotulo(corpo, card.titulo, 12, TEXTO, "bold", wraplength=interno).pack(
             fill="x", pady=(px(10), 0))
         if card.campos or card.texto:
             self._conteudo(corpo, interno)
 
+        self._contador: tk.Label | None = None
+        self._aviso: tk.Label | None = None
+        self._relogio: str | None = None
+        if card.acoes:
+            self._acoes = tk.Frame(corpo, bg=FUNDO)
+            self._acoes.pack(fill="x", pady=(px(14), 0))
+            self._montar_acoes()
+
         rodape = tk.Frame(corpo, bg=FUNDO)
-        rodape.pack(fill="x", pady=(px(12), 0))
+        rodape.pack(fill="x", pady=(px(8 if card.acoes else 12), 0))
         if card.permalink:
             self._botao(rodape, "Abrir no Jira", lambda: self._abrir(card.permalink))
         for rotulo, url in card.links[:LINKS_MAX - bool(card.permalink)]:
@@ -183,18 +207,95 @@ class Popup:
             self._rotulo(pai, "Role para ver o restante", 9, SUAVE).pack(fill="x",
                                                                         pady=(px(4), 0))
 
-    def _botao(self, pai: tk.Frame, texto: str, acao) -> None:
+    def _botao(self, pai: tk.Frame, texto: str, acao, cor: str = TEXTO) -> tk.Label:
         px = self.dono.px
-        b = tk.Label(pai, text=texto, bg=BOTAO, fg=TEXTO, font=("Segoe UI", 9), padx=px(10),
+        b = tk.Label(pai, text=texto, bg=BOTAO, fg=cor, font=("Segoe UI", 9), padx=px(10),
                      pady=px(5), cursor="hand2")
         b.pack(side="left", padx=(0, px(6)))
         b.bind("<Enter>", lambda _: b.configure(bg=BOTAO_ATIVO))
         b.bind("<Leave>", lambda _: b.configure(bg=BOTAO))
         b.bind("<Button-1>", lambda _: acao())
+        return b
 
-    def agendar_fechamento(self) -> None:
-        if self.dono.cfg.fechar_apos:
-            self.janela.after(self.dono.cfg.fechar_apos * 1000, self.fechar)
+    # --- ações sobre o card ---
+
+    def _montar_acoes(self, erro: str = "") -> None:
+        for w in self._acoes.winfo_children():
+            w.destroy()
+        interno = self.dono.px(LARGURA) - 2 * self.dono.px(16) - 2
+        if erro:
+            self._rotulo(self._acoes, erro, 9, DOURADO, wraplength=interno).pack(
+                fill="x", pady=(0, self.dono.px(6)))
+        if not self.card.meu:
+            self._botao(self._acoes, "Atrelar a mim", self._atrelar)
+            self._botao(self._acoes, "Resolver sem atrelar a mim", self._resolver, APAGADO)
+        else:
+            self._botao(self._acoes, "Resolver", self._resolver, APAGADO)
+        self._contador = self._botao(self._acoes, "", lambda: self._nada("escolha do usuário"))
+        self._pintar_contador(self.dono.cfg.popup_segundos)
+
+    def _pintar_contador(self, restam: int) -> None:
+        self._contador.configure(text=f"{restam} s   Não fazer nada")
+
+    def comecar(self) -> None:
+        """Inicia a contagem. Só quando o popup aparece: na fila o tempo não corre."""
+        if self.card.acoes:
+            self._contar(self.dono.cfg.popup_segundos)
+
+    def _contar(self, restam: int) -> None:
+        if restam <= 0:
+            self._nada("tempo esgotado")
+            return
+        self._pintar_contador(restam)
+        self._relogio = self.janela.after(1000, self._contar, restam - 1)
+
+    def _parar_relogio(self) -> None:
+        if self._relogio:
+            self.janela.after_cancel(self._relogio)
+            self._relogio = None
+
+    def _nada(self, motivo: str) -> None:
+        log.info("%s: nada a fazer (%s)", self.card.chave or self.card.titulo, motivo)
+        self.fechar()
+
+    def _resolver(self) -> None:
+        # Ainda sem efeito: falta definir o que "resolver" faz no Jira
+        self._mensagem("Resolver ainda não foi configurado. Nada mudou no card.")
+
+    def _atrelar(self) -> None:
+        self._parar_relogio()
+        self._mensagem("Atrelando a você…", limpar=True)
+        self.dono.atrelar(self.card, self._atrelado)
+
+    def _atrelado(self, ok: bool, texto: str) -> None:
+        if not self.janela.winfo_exists():
+            return
+        if ok:
+            self._mensagem(texto, limpar=True)
+            self._relogio = self.janela.after(3000, self.fechar)
+        else:
+            self._montar_acoes(f"Não foi possível atrelar: {texto}")
+            self._ajustar()
+            self.comecar()
+
+    def _mensagem(self, texto: str, limpar: bool = False) -> None:
+        """Mostra um texto acima dos botões ou, com `limpar`, no lugar deles."""
+        if self._aviso and self._aviso.winfo_exists():
+            self._aviso.destroy()
+        botoes = self._acoes.winfo_children()
+        if limpar:
+            for w in botoes:
+                w.destroy()
+        self._aviso = self._rotulo(self._acoes, texto, 9, DOURADO)
+        if limpar or not botoes:
+            self._aviso.pack(fill="x")
+        else:
+            self._aviso.pack(fill="x", pady=(0, self.dono.px(6)), before=botoes[0])
+        self._ajustar()
+
+    def _ajustar(self) -> None:
+        self._medir()
+        self.dono._posicionar()
 
     def avisar_fila(self, quantos: int) -> None:
         if quantos:
@@ -206,6 +307,7 @@ class Popup:
 
     def fechar(self) -> None:
         if self.janela.winfo_exists():
+            self._parar_relogio()
             self.janela.destroy()
             self.dono.fechou(self)
 

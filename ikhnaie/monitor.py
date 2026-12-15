@@ -1,0 +1,235 @@
+"""Acompanha as colunas dos boards: avisa de card novo e lembra do que ninguém pegou."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+import time
+from dataclasses import dataclass, replace
+from typing import Callable
+
+from . import caminhos, registro
+from .card import Card, do_jira, limpar
+from .config import Config
+from .jira import Api, ErroJira, LimiteDeUso, NaoEncontrado, Quadro
+
+log = registro.obter("monitor")
+
+FALHAS_PARA_AVISAR = 5
+
+
+@dataclass(frozen=True)
+class Situacao:
+    """Retrato de um board na última consulta."""
+    nome: str
+    colunas: tuple[str, ...]
+    cards: tuple[Card, ...] = ()
+
+
+class Estado:
+    """Por board, quando cada card teve o último aviso. Evita repetir e perder avisos."""
+
+    def __init__(self, arquivo=caminhos.ESTADO) -> None:
+        self._arquivo = arquivo
+        self._boards: dict[str, dict[str, float]] = {}
+        try:
+            dados = json.loads(arquivo.read_text(encoding="utf-8"))["boards"]
+            self._boards = {b: {str(i): float(t) for i, t in ids.items()}
+                            for b, ids in dados.items()}
+        except FileNotFoundError:
+            pass
+        except (ValueError, KeyError, TypeError, AttributeError):
+            log.warning("estado.json ilegível; o monitoramento recomeça a partir de agora")
+
+    def ler(self, board: str) -> dict[str, float] | None:
+        """None = este board nunca foi consultado com estas colunas."""
+        return dict(self._boards[board]) if board in self._boards else None
+
+    def gravar(self, board: str, avisos: dict[str, float]) -> None:
+        if self._boards.get(board) == avisos:
+            return
+        self._boards[board] = dict(avisos)
+        self._arquivo.parent.mkdir(parents=True, exist_ok=True)
+        temp = self._arquivo.with_suffix(".tmp")
+        temp.write_text(json.dumps({"boards": self._boards}), encoding="utf-8")
+        os.replace(temp, self._arquivo)
+
+
+class Monitor(threading.Thread):
+    """Consulta os boards e entrega cada aviso a `ao_avisar`.
+
+    `ao_mudar(texto)` informa a situação; `ao_atualizar()` diz que `boards` mudou;
+    `ao_falhar(texto)` só é chamado quando o usuário precisa saber que o
+    monitoramento parou (uma vez por problema).
+    """
+
+    def __init__(self, cfg: Config, ao_avisar: Callable[[Card], None],
+                 ao_mudar: Callable[[str], None], ao_atualizar: Callable[[], None],
+                 ao_falhar: Callable[[str], None], criar_api: Callable[[Config], Api] = Api,
+                 estado: Estado | None = None, relogio: Callable[[], float] = time.time) -> None:
+        super().__init__(name="monitor", daemon=True)
+        self._ao_avisar, self._ao_mudar = ao_avisar, ao_mudar
+        self._ao_atualizar, self._ao_falhar = ao_atualizar, ao_falhar
+        self._criar_api, self._relogio = criar_api, relogio
+        self._estado = estado or Estado()
+        self._acordar = threading.Event()
+        self._trava = threading.Lock()
+        self._pendente: Config | None = cfg
+        self.pausado = False
+        self.boards: tuple[Situacao, ...] = ()
+        self._aplicar_config()
+
+    # --- chamados de outras threads ---
+
+    def configurar(self, cfg: Config) -> None:
+        self._pendente = cfg
+        self._acordar.set()
+
+    def pausar(self, sim: bool) -> None:
+        self.pausado = sim
+        self._acordar.set()
+
+    def card(self, id_: str) -> Card | None:
+        return next((c for b in self.boards for c in b.cards if c.id == id_), None)
+
+    def atrelar(self, id_: str) -> None:
+        """Atribui o card ao usuário. Faz rede: não chame da thread principal."""
+        if not self._conectado:
+            raise ErroJira("o Ikhnaie ainda não se conectou ao Jira")
+        self._api.atribuir(id_, self._eu, self._outros)
+        with self._trava:  # reflete já na tela, sem esperar a próxima consulta
+            self.boards = tuple(replace(b, cards=tuple(
+                self._meu(c) if c.id == id_ else c for c in b.cards)) for b in self.boards)
+        self._ao_atualizar()
+
+    def _meu(self, card: Card) -> Card:
+        campos = [(r, self._meu_nome if r == "Responsável" else v) for r, v in card.campos]
+        return replace(card, meu=True, responsavel=self._meu_nome, campos=campos)
+
+    # --- thread do monitor ---
+
+    def _aplicar_config(self) -> None:
+        cfg, self._pendente = self._pendente, None
+        self._cfg = cfg
+        self._api = self._criar_api(cfg)
+        self._conectado = False
+        self._eu = self._meu_nome = ""
+        self._outros: tuple[str, ...] = ()
+        self._quadros: list[Quadro] = []
+        self._falhas = 0
+        self._avisado = False
+        self.boards = tuple(Situacao(b.nome, b.colunas) for b in cfg.boards)
+        self._ao_atualizar()
+
+    def run(self) -> None:
+        while True:
+            self._acordar.clear()
+            if self._pendente:
+                self._aplicar_config()
+            self._acordar.wait(self.passo())
+
+    def passo(self) -> float | None:
+        """Executa um ciclo e devolve quantos segundos esperar (None = até ser acordado)."""
+        if self._cfg.pendencias:
+            self._ao_mudar("falta preencher no .env: " + ", ".join(self._cfg.pendencias))
+            return None
+        if self.pausado:
+            self._ao_mudar("pausado")
+            return None
+        try:
+            self._consultar()
+        except LimiteDeUso as e:
+            log.warning("Limite de uso do Jira atingido; nova tentativa em %s s", e.espera)
+            return e.espera
+        except ErroJira as e:
+            log.error("Monitoramento com erro: %s", e)
+            self._conectado = False  # relê boards e colunas: podem ter sido renomeados
+            return self._falhou(str(e), avisar=True)
+        except (OSError, ValueError, NaoEncontrado) as e:  # rede, HTTP 5xx, resposta inválida
+            log.warning("Sem resposta do Jira: %s", e)
+            return self._falhou(f"sem conexão com o Jira ({e})")
+        except Exception as e:  # a thread do monitor nunca pode morrer
+            log.exception("Erro inesperado no monitoramento")
+            return self._falhou(f"erro inesperado ({type(e).__name__})")
+        if self._falhas:
+            log.info("Conexão com o Jira restabelecida")
+        self._falhas, self._avisado = 0, False
+        self._ao_mudar("monitorando")
+        return self._cfg.intervalo
+
+    def _falhou(self, texto: str, avisar: bool = False) -> float:
+        self._falhas += 1
+        self._ao_mudar(f"erro: {texto}")
+        if (avisar or self._falhas >= FALHAS_PARA_AVISAR) and not self._avisado:
+            self._avisado = True
+            self._ao_falhar(texto)
+        return min(self._cfg.intervalo * 2 ** min(self._falhas, 6), 300)
+
+    def _conectar(self) -> None:
+        self._eu, self._meu_nome = self._api.eu()
+        log.info("Conectado ao Jira como %s", self._meu_nome)
+        self._outros = tuple(self._api.usuario(nome) for nome in self._cfg.outros)
+        self._quadros = [self._api.quadro(b, self._outros) for b in self._cfg.boards]
+        for q in self._quadros:
+            log.debug("Board %s: %s", q.nome, q.jql)
+        self._conectado = True
+
+    def _consultar(self) -> None:
+        if not self._conectado:
+            self._conectar()
+        brutos = [self._api.buscar(q.jql) for q in self._quadros]
+        if not any(brutos):
+            # Com token expirado o Jira pode responder "vazio" em vez de erro
+            self._api.eu()
+        novos = tuple(Situacao(q.nome, tuple(q.colunas.values()),
+                               tuple(self._montar(i, q) for i in issues))
+                      for q, issues in zip(self._quadros, brutos))
+        with self._trava:
+            mudou, self.boards = novos != self.boards, novos
+        if mudou:
+            self._ao_atualizar()
+        for quadro, issues, situacao in zip(self._quadros, brutos, novos):
+            self._avisar_do(quadro, issues, situacao.cards)
+
+    def _avisar_do(self, quadro: Quadro, issues: list[dict], cards: tuple[Card, ...]) -> None:
+        chave = hashlib.sha256("\n".join(
+            (self._cfg.site, self._eu, quadro.jql)).encode()).hexdigest()[:16]
+        agora = self._relogio()
+        vistos = self._estado.ler(chave)
+        if vistos is None:
+            # Primeira vez: não despeja popups do que já existe, mas passa a lembrar deles
+            self._estado.gravar(chave, {c.id: agora for c in cards})
+            log.info("%s: %d card(s) nas colunas monitoradas", quadro.nome, len(cards))
+            return
+        avisos = {c.id: vistos[c.id] for c in cards if c.id in vistos}
+        self._estado.gravar(chave, avisos)
+        log.log(registro.TRACE, "%s: %d card(s), %d novo(s)", quadro.nome, len(cards),
+                len(cards) - len(avisos))
+        for issue, card in zip(issues, cards):
+            if card.id not in avisos:
+                log.info("Card novo em %s: %s", quadro.nome, card.titulo)
+                log.log(registro.TRACE, "Card bruto: %s", json.dumps(issue, ensure_ascii=False))
+            elif (self._cfg.lembrete and not card.meu
+                    and agora - avisos[card.id] >= self._cfg.lembrete * 60):
+                log.info("Lembrete em %s: %s", quadro.nome, card.titulo)
+                card = replace(card, lembrete=True)
+            else:
+                continue
+            self._ao_avisar(card)
+            avisos[card.id] = agora
+            self._estado.gravar(chave, avisos)
+
+    def _montar(self, issue: dict, quadro: Quadro) -> Card:
+        try:
+            status = str(issue["fields"]["status"]["id"])
+            return replace(do_jira(issue, self._cfg.site, quadro.colunas.get(status, ""),
+                                   self._eu), origem=quadro.nome)
+        except Exception:
+            # Formato inesperado não pode travar a fila nem esconder o card
+            log.exception("Não consegui interpretar o card %s", issue.get("id"))
+            chave = limpar(issue.get("key") or issue["id"])
+            resumo = "Card em formato não reconhecido"
+            return Card(f"{chave}  {resumo}", "Abra no Jira para ver o conteúdo.",
+                        origem=quadro.nome, permalink=f"https://{self._cfg.site}/browse/{chave}",
+                        id=str(issue["id"]), chave=chave, resumo=resumo, acoes=True)

@@ -1,120 +1,209 @@
-# Ikhnaie
+<div align="center">
 
-![Ikhnaie](assets/cabecalho.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/ikhnaie-claro.svg">
+  <img src="assets/ikhnaie.svg" alt="Logo do Ikhnaie" width="200">
+</picture>
 
-O Ikhnaie é um programa de resolução de problemas que fica rodando em segundo plano no Windows. Nesta primeira versão, ele monitora o Jira e mostra um popup com as informações de cada card novo.
+# I K H N A I E
 
-## Requisitos
+**Fica de olho nos seus boards do Jira, avisa de cada card novo e deixa você pegar o card ali mesmo, no popup.**
 
-- Windows 11
-- Python 3.11 ou mais novo, com o comando `py`
-- Windows Terminal 1.22 ou mais novo, para exibir o símbolo no console
+![Windows](https://img.shields.io/badge/Windows-11-0078D6?style=for-the-badge&logo=windows&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Jira](https://img.shields.io/badge/Jira-Cloud-BEA678?style=for-the-badge&logo=jira&logoColor=white)
+![Sem dependências](https://img.shields.io/badge/Depend%C3%AAncias-nenhuma-2EA043?style=for-the-badge)
 
-Não há pacotes para instalar: o Ikhnaie usa só o que já vem com o Python.
+[Instalação](#-instalação) •
+[Como usar](#-como-usar) •
+[Popups](#-popups) •
+[Configuração](#%EF%B8%8F-configuração) •
+[Arquivos](#-arquivos)
 
-## Como usar
+</div>
 
-Dê dois cliques em **`Ikhnaie.bat`**. Ele inicia o Ikhnaie, coloca o símbolo na bandeja e abre o console. Se o Ikhnaie já estiver rodando, o `.bat` apenas traz o console para a frente.
+---
 
-Fechar o console **não** encerra o Ikhnaie: ele continua na bandeja. Para encerrar, use o comando `encerrar`, o menu da bandeja ou `Ikhnaie.bat encerrar`.
+## ✨ O que é esta ferramenta e para quê foi criada?
 
-O Windows 11 costuma esconder ícones novos. Se o símbolo não aparecer, clique na seta `^` da barra de tarefas e arraste-o para fora.
+O Ikhnaie é um programa de resolução de problemas que roda em segundo plano no Windows. Ele foi criado para uso pessoal, com o objetivo de não deixar nenhum card passar despercebido: em vez de abrir o Jira toda hora para ver se chegou algo, você é avisado e decide na hora o que fazer.
 
-## Conectar ao Jira
+O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 
-Funciona com o Jira Cloud (endereços `.atlassian.net`). O acesso é o da sua própria conta: não é preciso instalar nada no Jira.
+## ✨ O que ele faz
 
-1. Abra <https://id.atlassian.com/manage-profile/security/api-tokens>, clique em **Create API token** (a opção sem escopos) e copie o token.
-2. No console do Ikhnaie, digite `config` e preencha `site`, `email` e `token`.
-3. Salve e digite `recarregar`. O console deve mostrar `Conectado ao Jira como` e o seu nome.
+| | |
+|---|---|
+| 🔔 **Avisa na hora** | Um popup mostra o card novo com coluna, prioridade, responsável e descrição, sem roubar o foco da janela em uso |
+| 🙋 **Pega o card no popup** | Um clique em **Atrelar a mim** coloca você como responsável no Jira |
+| ⏰ **Lembra de novo** | Se o card continuar sem você pegar, o aviso se repete a cada 30 minutos |
+| 📋 **Boards no console** | Um menu lista os cards de cada board: os seus, os sem responsável e os de quem você escolher |
+| 🏛️ **Discreto** | Fica na bandeja do Windows. O console pode ser fechado sem interromper nada |
+| 📝 **Tudo registrado** | Cada sessão tem um log com os cards, as suas escolhas e os erros |
 
-O token dá o mesmo acesso que você tem no Jira. O Ikhnaie só lê, guarda o token apenas no `config.toml`, que está no `.gitignore`, e nunca o grava nos logs. O token tem validade: quando expirar, o Ikhnaie avisa com um popup e basta criar outro.
+## 🚀 Instalação
 
-### Escolher o que monitorar
+> [!NOTE]
+> Requer Windows 11, Python 3.11 ou mais novo e uma conta no Jira Cloud (endereços `.atlassian.net`). Não há pacotes para instalar.
 
-O filtro `jql` usa a busca avançada do Jira. O padrão são os cards atribuídos a você e não concluídos. Outros exemplos:
+1. Instale o Python, se ainda não tiver:
+   ```powershell
+   winget install Python.Python.3.13
+   ```
+2. Crie um token em [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens): clique em **Create API token** (a opção sem escopos) e copie o token.
+3. Dê dois cliques em **`Ikhnaie.bat`**. Na primeira vez, ele cria o arquivo `.env`.
+4. No menu, escolha **Opções > Abrir configuração** e preencha `JIRA_SITE`, `JIRA_EMAIL` e `JIRA_TOKEN`.
+5. Salve e escolha **Opções > Aplicar configuração**. Deve aparecer `Conectado ao Jira como` e o seu nome.
 
-```toml
-# Cards de um projeto ainda sem responsável
-jql = 'project = ABC AND assignee IS EMPTY AND statusCategory != Done'
+> [!TIP]
+> O token fica só no `.env`, que **não vai para o git**, e nunca é gravado nos logs. Ele dá o mesmo acesso que você tem no Jira e tem validade: quando expirar, o Ikhnaie avisa com um popup e basta criar outro.
 
-# Cards de prioridade alta de um projeto
-jql = 'project = ABC AND priority = "P2 - Alta" AND statusCategory != Done'
+## 🎯 Como usar
+
+Abra o **`Ikhnaie.bat`** e escolha o board. Aparecem os cards das colunas monitoradas que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Ao abrir um card, você vê os detalhes e pode atrelá-lo a você ou abri-lo no Jira.
+
+| Tecla | O que faz |
+|---|---|
+| `↑` `↓` ou o número | Escolhe uma opção |
+| `Enter` | Confirma |
+| `Esc` | Volta para a tela anterior |
+
+### 🔔 Popups
+
+Um card gera popup quando:
+
+- **aparece em uma coluna monitorada:** foi criado nela, movido para ela ou mudou de responsável;
+- **continua sem você pegar:** está sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`, e já se passaram 30 minutos desde o último aviso.
+
+| Botão | O que faz |
+|---|---|
+| **Atrelar a mim** | Coloca você como responsável no Jira. Se outra pessoa já tiver pegado o card, nada muda e o popup avisa |
+| **Resolver sem atrelar a mim** | Ainda não faz nada: a ação será definida |
+| **Não fazer nada** | Fecha o popup. É escolhido sozinho quando o contador de 40 segundos chega a zero |
+| **Abrir no Jira** | Abre o card no navegador |
+| **Copiar** | Copia as informações do card |
+
+> [!NOTE]
+> Na primeira execução, os cards que já estavam nos boards não geram popup na hora, só o lembrete. Os que chegarem com o Ikhnaie desligado ou pausado aparecem quando ele voltar, se ainda estiverem lá. Comentários e edições não geram popup.
+
+### 🗂️ Bandeja
+
+O Ikhnaie roda em segundo plano, com o símbolo na bandeja (na setinha de ícones ocultos):
+
+| Opção | O que faz |
+|---|---|
+| **Abrir console** | Abre ou traz para a frente a janela do console (ou clique no ícone) |
+| **Pausar monitoramento** | Interrompe as consultas ao Jira até você retomar |
+| **Testar popup** | Mostra um popup de exemplo, que não altera nada no Jira |
+| **Abrir configuração** | Abre o `.env` |
+| **Abrir pasta de logs** | Abre a pasta `logs/` |
+| **Encerrar** | Encerra o Ikhnaie |
+
+> [!IMPORTANT]
+> Fechar o console no X **não** encerra o programa. Para encerrar, use o **Encerrar** da bandeja, **Opções > Encerrar o Ikhnaie** no console ou:
+> ```powershell
+> .\Ikhnaie.bat encerrar
+> ```
+
+## 🧩 Como funciona
+
+```
+Ikhnaie.bat ─► console (menus) ◄──► daemon (fundo) ◄──► Jira
+                                      │
+                                      ├──► popups
+                                      ├──► bandeja
+                                      └──► logs
 ```
 
-Teste o filtro na busca do Jira antes de usar.
+O daemon consulta os boards a cada 30 segundos e compara com a consulta anterior, por isso um card novo pode levar até esse tempo para aparecer. A única coisa que ele altera no Jira é o responsável do card, e só quando você escolhe **Atrelar a mim**.
 
-### O que vira popup
+## ⚙️ Configuração
 
-- Todo card que passa a aparecer no filtro: porque foi criado, foi atribuído a você ou mudou de status, por exemplo. Se sair do filtro e voltar, avisa de novo.
-- Na primeira consulta de cada filtro, só o que chegar dali em diante. Depois disso, o que chegar com o Ikhnaie desligado ou pausado aparece quando ele voltar, se ainda estiver no filtro.
-- **Não** geram popup: comentários e edições em cards que já estavam no filtro.
+Tudo fica no `.env`, criado a partir do [`.env.example`](.env.example). Depois de editar, escolha **Opções > Aplicar configuração**.
 
-## Comandos do console
+<details>
+<summary><b>Acesso ao Jira</b></summary>
 
-| Comando | O que faz |
-| --- | --- |
-| `ajuda` | Lista os comandos |
-| `status` | Situação do monitoramento e da sessão |
-| `testar` | Mostra um popup de exemplo |
-| `cards` | Lista os últimos 20 cards da sessão |
-| `abrir N` | Mostra de novo o popup do card N |
-| `pausar` / `retomar` | Interrompe e retoma as consultas ao Jira |
-| `config` | Abre o `config.toml` |
-| `recarregar` | Aplica as mudanças do `config.toml` |
-| `logs` | Abre a pasta de logs |
-| `nivel NIVEL` | Muda o nível dos eventos mostrados no console |
-| `limpar` | Limpa a tela e redesenha o cabeçalho |
-| `sair` | Fecha só o console |
-| `encerrar` | Encerra o Ikhnaie |
+| Chave | Descrição |
+|---|---|
+| `JIRA_SITE` | Endereço do Jira, como `suaempresa.atlassian.net` |
+| `JIRA_EMAIL` | E-mail da conta dona do token |
+| `JIRA_TOKEN` | Token de API |
 
-## Configuração
+</details>
 
-O `config.toml` é criado na primeira execução, a partir do `config.example.toml`.
+<details>
+<summary><b>Boards</b></summary>
 
-| Chave | Padrão | Significado |
-| --- | --- | --- |
-| `jira.site` | vazio | Endereço do Jira (`suaempresa.atlassian.net`) |
-| `jira.email` | vazio | E-mail da sua conta Atlassian |
-| `jira.token` | vazio | Token de API |
-| `jira.jql` | atribuídos a você e não concluídos | Filtro dos cards monitorados |
-| `jira.intervalo_segundos` | `30` | Intervalo entre consultas (15 a 3600) |
-| `popup.fechar_apos_segundos` | `0` | `0` mantém o popup até você fechar |
-| `popup.maximo_visiveis` | `3` | Popups simultâneos; os demais esperam na fila |
-| `popup.som` | `true` | Toca o som de notificação do Windows |
-| `log.nivel` | `"TRACE"` | Nível mínimo gravado no arquivo |
+| Chave | Descrição |
+|---|---|
+| `BOARD_1_NOME` | Nome do board, igual ao do Jira (`Suporte`) |
+| `BOARD_1_COLUNAS` | Colunas monitoradas, separadas por vírgula (`Primeira resposta, A Fazer`) |
+| `BOARD_2_NOME` | `Melhorias e estabilização` |
+| `BOARD_2_COLUNAS` | `A Fazer` |
+| `OUTROS_RESPONSAVEIS` | Pessoas cujos cards também aparecem, separadas por vírgula |
 
-## Logs
+Para mais boards, continue a numeração: `BOARD_3_NOME`, `BOARD_3_COLUNAS`...
 
-Cada execução gera um arquivo em `logs/`:
+</details>
 
-```
-[LOG] Sessão 15-12-2026_12-05-36.log
-```
+<details>
+<summary><b>Avisos</b></summary>
 
-Cada linha traz data, nível, área e mensagem:
+| Chave | Descrição |
+|---|---|
+| `INTERVALO_SEGUNDOS` | Intervalo entre as consultas ao Jira (30; de 15 a 3600) |
+| `LEMBRETE_MINUTOS` | Intervalo dos lembretes (30; `0` desliga) |
+| `POPUP_SEGUNDOS` | Tempo até **Não fazer nada** ser escolhido (40) |
+| `POPUP_MAXIMO` | Popups ao mesmo tempo (3); os demais esperam na fila |
+| `POPUP_SOM` | Toca o som de notificação do Windows (`sim` ou `não`) |
 
-```
-15/12/2026 12:06:35.857 | TRACE    | jira     | Consulta: 6 no filtro, 1 novo(s)
-15/12/2026 12:06:35.873 | INFO     | daemon   | Novo card: ABC-123  API fora do ar
-```
+</details>
 
-Os níveis são `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR` e `CRITICAL`. Em `TRACE`, o conteúdo completo dos cards novos vai para o arquivo. Se os cards tiverem dados sensíveis, use `nivel = "DEBUG"`. Os logs antigos não são apagados automaticamente.
+<details>
+<summary><b>Logs</b></summary>
 
-## Problemas comuns
+| Chave | Descrição |
+|---|---|
+| `LOG_NIVEL` | Nível mínimo gravado: `TRACE` (padrão), `DEBUG`, `INFO`, `WARNING`, `ERROR` ou `CRITICAL` |
+
+Em `TRACE`, o conteúdo completo dos cards novos vai para o arquivo. Se os cards tiverem dados sensíveis, use `DEBUG`.
+
+</details>
+
+## 📁 Arquivos
+
+| Caminho | Conteúdo |
+|---|---|
+| `.env` | Acesso ao Jira e preferências (local, fora do git) |
+| `.env.example` | Modelo do `.env`, com os valores padrão |
+| `logs/[LOG] Sessão DD-MM-AAAA_HH-MM-SS.log` | Log de cada sessão |
+| `data/` | Cards já avisados, para não repetir popups |
+| `assets/` | Símbolo, ícones e cabeçalho |
+| [`AGENTS.md`](AGENTS.md) | Arquitetura e regras para quem altera o código |
+
+## 🛠️ Problemas comuns
 
 | Sintoma | O que fazer |
-| --- | --- |
-| `e-mail ou token do Jira inválido ou expirado` | Confira o e-mail, crie outro token e digite `recarregar` |
-| `o Jira recusou o filtro` | Corrija o `jql`; a mensagem traz o motivo dado pelo Jira |
-| `site do Jira não encontrado` | Confira o endereço em `jira.site` |
-| O console mostra o nome em texto, sem o símbolo | Atualize o Windows Terminal pela Microsoft Store |
+|---|---|
+| `e-mail ou token do Jira inválido ou expirado` | Confira o e-mail, crie outro token e aplique a configuração |
+| `site do Jira não encontrado` | Confira o `JIRA_SITE` |
+| Um board, coluna ou pessoa não foi encontrado | Use no `.env` o mesmo nome que aparece no Jira |
 | O Ikhnaie não inicia | Veja o arquivo mais recente em `logs/` |
 
-## Desenvolvimento
+## 📌 Observações
 
-A arquitetura e as regras do código estão em [AGENTS.md](AGENTS.md).
+- O símbolo do cabeçalho aparece em alta resolução no **Windows Terminal 1.22 ou mais novo**. Em versões anteriores, aparece só o nome.
+- O Windows 11 costuma esconder ícones novos. Para deixar o símbolo sempre visível, clique na seta `^` da barra de tarefas e arraste-o para fora.
+- Os logs antigos não são apagados automaticamente.
+- Para rodar os testes: `py -3 -m unittest`.
 
-```powershell
-py -3 -m unittest
-```
+<div align="center">
+<br>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/ikhnaie-claro.svg">
+  <img src="assets/ikhnaie.svg" alt="" width="36">
+</picture>
+<br>
+<sub>Feito para nenhum card passar despercebido.</sub>
+</div>

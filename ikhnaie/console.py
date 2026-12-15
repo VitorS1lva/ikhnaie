@@ -1,9 +1,11 @@
-"""Console: cabeçalho, eventos ao vivo e prompt. É só um cliente do daemon."""
+"""Console: cabeçalho, menus e últimos eventos. É só um cliente do daemon.
+
+A thread de leitura apenas atualiza os dados; só a principal escreve na tela.
+"""
 from __future__ import annotations
 
 import ctypes
 import msvcrt
-import os
 import re
 import shutil
 import sys
@@ -12,13 +14,14 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-from . import caminhos, ipc
+from . import caminhos, ipc, telas
 
-PROMPT = "\x1b[38;2;242;238;228mikhnaie>\x1b[0m "
 CORES = {"TRACE": "90", "DEBUG": "90", "INFO": "37", "WARNING": "33", "ERROR": "91",
          "CRITICAL": "97;41"}
-CINZA = "\x1b[90m"
-_CONTROLE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+CINZA, DOURADO, SELECAO, FIM = "\x1b[90m", "\x1b[38;2;190;166;120m", "\x1b[7m", "\x1b[0m"
+EVENTOS = 3
+CORPO_MINIMO = 17  # linhas que os menus precisam abaixo do cabeçalho
+_CONTROLE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 def _ativar_vt() -> None:
@@ -30,8 +33,12 @@ def _ativar_vt() -> None:
         k.SetConsoleMode(saida, modo.value | 0x0004)
 
 
-def _aceita_sixel(espera: float = 1.0) -> bool:
-    """Pergunta ao terminal (DA1) se ele exibe imagens: atributo 4 = Sixel."""
+def _aceita_sixel(espera: float = 5.0) -> bool:
+    """Pergunta ao terminal (DA1) se ele exibe imagens: atributo 4 = Sixel.
+
+    A espera é folgada porque um terminal recém-aberto pode demorar a responder, e uma
+    resposta atrasada seria lida como se o usuário tivesse digitado.
+    """
     sys.stdout.write("\x1b[c")
     sys.stdout.flush()
     resposta, limite = "", time.monotonic() + espera
@@ -68,125 +75,215 @@ def _imagens_do_cabecalho() -> list[tuple[int, int, Path]]:
 class Console:
     def __init__(self, canal: ipc.Canal) -> None:
         self.canal = canal
-        self._trava = threading.RLock()
-        self._linha = ""
-        self._historico: list[str] = []
+        self._sujo = threading.Event()  # há algo novo para desenhar
         self._imagens = False
-        self._saindo = False
         self._sessao = ""
+        self._estado: dict = {"situacao": "conectando", "pausado": False, "boards": []}
+        self._eventos: tuple[dict, ...] = ()
+        self._resposta = ""
+        self._fim = ""  # "encerrado" ou "caiu"
+        # Pilha de telas abertas: [nome, alvo, opção selecionada]
+        self._pilha: list[list] = [["menu", "", 0]]
+        self._tamanho = (0, 0)
+        self._topo = 1
 
     def executar(self) -> int:
         _ativar_vt()
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         # Título e fundo fixos: o cabeçalho é desenhado para este fundo
-        sys.stdout.write("\x1b]0;Ikhnaie\x07\x1b]11;rgb:0c/0c/0c\x1b\\")
+        sys.stdout.write("\x1b]0;Ikhnaie\x07\x1b]11;rgb:0c/0c/0c\x1b\\\x1b[?25l")
         self._imagens = _aceita_sixel()
-        self.canal.enviar({"cmd": "sessao"})
-        self._sessao = self.canal.receber()["inicio"]
-        self._cabecalho()
         self.canal.enviar({"cmd": "entrar"})
+        self._sessao = self.canal.receber()["inicio"]
         threading.Thread(target=self._receber, name="console-leitura", daemon=True).start()
-        self._ler_teclado()
+        self._sujo.set()
+        while not self._fim:
+            if self._tamanho != tuple(shutil.get_terminal_size()):
+                self._cabecalho()
+                self._sujo.set()
+            if self._sujo.is_set():
+                self._sujo.clear()
+                self._corpo()
+            if msvcrt.kbhit():
+                if not self._tecla(msvcrt.getwch()):
+                    return 0
+                self._sujo.set()
+            else:
+                self._sujo.wait(0.03)
+        if self._fim == "caiu":
+            sys.stdout.write(f"\x1b[{self._topo};1H\x1b[J\x1b[91m O Ikhnaie parou de responder. "
+                             f"Veja o log da sessão e execute o Ikhnaie.bat de novo.{FIM}")
+            sys.stdout.flush()
+            time.sleep(15)
         return 0
 
     # --- tela ---
 
     def _cabecalho(self) -> None:
-        with self._trava:
-            colunas, linhas = shutil.get_terminal_size()
-            regua = f"{CINZA}{'─' * (colunas - 1)}\x1b[0m\n"
-            sys.stdout.write("\x1b[H\x1b[2J\x1b[3J" + regua)
-            for largura, altura, arquivo in _imagens_do_cabecalho():
-                if self._imagens and colunas > largura and linhas >= altura + 12:
-                    margem = (colunas - largura) // 2
-                    sys.stdout.write("\n" + " " * margem + arquivo.read_text(encoding="ascii") + "\n")
-                    break
+        self._tamanho = colunas, linhas = tuple(shutil.get_terminal_size())
+        regua = f"{CINZA}{'─' * (colunas - 1)}{FIM}"
+        partes = ["\x1b[2J\x1b[3J\x1b[H" + regua]
+        for largura, altura, arquivo in _imagens_do_cabecalho():
+            if self._imagens and colunas > largura and linhas >= altura + 6 + CORPO_MINIMO:
+                partes.append(f"\x1b[3;{(colunas - largura) // 2 + 1}H"
+                              + arquivo.read_text(encoding="ascii"))
+                linha = altura + 4  # uma linha livre entre a logo e o texto
+                break
+        else:
+            partes.append("\x1b[3;1H\x1b[97m" + "I K H N A I E".center(colunas - 1).rstrip())
+            linha = 5
+        rodape = [f"Sessão iniciada em {self._sessao}",
+                  "Fechar esta janela não encerra o Ikhnaie • Para encerrar: Opções ou bandeja"]
+        if not self._imagens:
+            rodape.append("O símbolo aparece no Windows Terminal 1.22 ou mais novo")
+        for texto in rodape:
+            partes.append(f"\x1b[{linha};1H{CINZA} {texto[:colunas - 2]}{FIM}")
+            linha += 1
+        partes.append(f"\x1b[{linha};1H{regua}")
+        self._topo = linha + 1
+        sys.stdout.write("".join(partes))
+
+    def _tela(self) -> telas.Tela:
+        colunas, linhas = self._tamanho
+        while True:
+            nome, alvo, _ = self._pilha[-1]
+            if nome == "opcoes":
+                tela = telas.opcoes(self._estado)
+            elif nome == "board":
+                tela = telas.board(self._estado, int(alvo))
+            elif nome == "card":
+                # 2 do título, 1 de respiro e 4 de ajuda, situação e resposta
+                altura = linhas - self._topo + 1 - EVENTOS - 7
+                tela = telas.card(self._estado, alvo, colunas - 6, altura)
             else:
-                sys.stdout.write("\n\x1b[97m" + "I K H N A I E".center(colunas - 1).rstrip()
-                                 + "\x1b[0m\n\n")
-            rodape = [f"Sessão iniciada em {self._sessao}",
-                      "Fechar esta janela não encerra o Ikhnaie • Para encerrar: digite encerrar",
-                      "Digite ajuda para ver os comandos"]
-            if not self._imagens:
-                rodape.append("O símbolo aparece no Windows Terminal 1.22 ou mais novo")
-            for linha in rodape:
-                sys.stdout.write(f"{CINZA} {linha[:colunas - 2]}\x1b[0m\n")
-            sys.stdout.write(regua)
-            self._prompt()
+                tela = telas.menu(self._estado)
+            if tela:
+                return tela
+            self._pilha.pop()  # o board saiu da configuração
 
-    def _prompt(self) -> None:
-        # Mostra só o final se a linha não couber, para nunca quebrar o prompt em duas
-        cabe = max(shutil.get_terminal_size().columns - 11, 5)
-        sys.stdout.write("\r\x1b[2K" + PROMPT + self._linha[-cabe:])
+    def _corpo(self) -> None:
+        colunas, total = self._tamanho
+        cabe = total - self._topo + 1
+        tela = self._tela()
+        atual = self._pilha[-1]
+        atual[2] = min(atual[2], len(tela.opcoes) - 1)
+
+        def cortar(texto: str, margem: int) -> str:
+            texto, limite = _CONTROLE.sub(" ", texto), max(colunas - margem - 1, 1)
+            return texto if len(texto) <= limite else texto[:limite - 1] + "…"
+
+        topo = [f" \x1b[1;97m{cortar(tela.titulo, 2)}{FIM}", ""]
+        topo += [f"   \x1b[{cor}m{cortar(texto, 4)}{FIM}" for texto, cor in tela.linhas]
+        if tela.linhas:
+            topo.append("")
+
+        situacao = self._estado["situacao"]
+        cor = "91" if situacao.startswith(("erro", "falta")) else "90"
+        rodape = ["", f" {CINZA}↑/↓ escolhe  •  Enter confirma  •  Esc volta{FIM}",
+                  f" \x1b[{cor}m{cortar('Situação: ' + situacao, 2)}{FIM}"]
+        if self._resposta:
+            rodape.append(f" {DOURADO}{cortar(self._resposta, 2)}{FIM}")
+        for e in self._eventos:
+            rodape.append(f" {CINZA}{e['hora']}{FIM} \x1b[{CORES.get(e['nivel'], '37')}m"
+                          f"{cortar(e['texto'], 11)}{FIM}")
+
+        blocos = []
+        for i, o in enumerate(tela.opcoes):
+            rotulo = cortar(f"{i + 1}. {o.texto}", 6)
+            if i == atual[2]:
+                bloco = [f" {DOURADO}❯{FIM} {SELECAO} {rotulo} {FIM}"]
+            else:
+                bloco = [f"    \x1b[{o.cor}m{rotulo}{FIM}"]
+            if o.detalhe:
+                bloco.append(f"       {CINZA}{cortar(o.detalhe, 8)}{FIM}")
+            blocos.append(bloco)
+        visiveis = recortar(blocos, atual[2], cabe - len(topo) - len(rodape))
+
+        linhas = [*topo, *visiveis, *rodape][:cabe]
+        saida = "".join(f"\x1b[{self._topo + i};1H{t}\x1b[K" for i, t in enumerate(linhas))
+        if len(linhas) < cabe:
+            saida += f"\x1b[{self._topo + len(linhas)};1H\x1b[J"
+        sys.stdout.write(saida)
         sys.stdout.flush()
-
-    def _escrever(self, texto: str) -> None:
-        with self._trava:
-            sys.stdout.write("\r\x1b[2K" + texto + "\n")
-            self._prompt()
 
     # --- mensagens do daemon ---
 
     def _receber(self) -> None:
+        fim = "caiu"
         try:
             while True:
                 msg = self.canal.receber()
-                if msg["tipo"] == "log":
-                    texto = _CONTROLE.sub("", msg["texto"])
-                    cor = CORES.get(msg["nivel"], "37")
-                    self._escrever(f"\x1b[90m{msg['hora']}\x1b[0m \x1b[{cor}m"
-                                   f"{msg['nivel']:<8} {texto}\x1b[0m")
-                elif msg["tipo"] == "resposta":
-                    self._escrever(_CONTROLE.sub("", msg["texto"]) + "\n")
-                elif msg["tipo"] == "focar":
-                    _focar_janela()
-                elif msg["tipo"] == "fim":
-                    self._saindo = True
+                match msg["tipo"]:
+                    case "estado":
+                        self._estado = msg
+                    case "log":
+                        self._eventos = (*self._eventos, msg)[-EVENTOS:]
+                    case "resposta":
+                        self._resposta = msg["texto"]
+                    case "focar":
+                        _focar_janela()
+                    case "fim":
+                        fim = "encerrado"
+                self._sujo.set()
         except (EOFError, OSError, ValueError):
-            pass
-        if not self._saindo:
-            self._escrever("\x1b[91mO Ikhnaie parou de responder. Veja o log da sessão e execute "
-                           "o Ikhnaie.bat de novo.\x1b[0m")
-            time.sleep(15)
-        os._exit(0)  # a thread principal está presa em getwch; só assim a janela fecha
+            self._fim = fim
+            self._sujo.set()
 
     # --- teclado ---
 
-    def _ler_teclado(self) -> None:
-        posicao = 0  # 0 = linha nova; N = N-ésimo comando mais recente
-        while True:
-            tecla = msvcrt.getwch()
-            if tecla in ("\x00", "\xe0"):  # tecla especial: o código vem em seguida
-                codigo = msvcrt.getwch()
-                if codigo in "HP" and self._historico:
-                    posicao = min(max(posicao + (1 if codigo == "H" else -1), 0),
-                                  len(self._historico))
-                    self._linha = self._historico[-posicao] if posicao else ""
-            elif tecla == "\r":
-                comando = self._linha.strip()
-                with self._trava:
-                    self._prompt()
-                    sys.stdout.write("\n")
-                    self._linha, posicao = "", 0
-                if comando:
-                    self._historico.append(comando)
-                    if comando.lower() == "sair":
-                        return
-                    if comando.lower() == "limpar":
-                        self._cabecalho()
-                        continue
-                    try:
-                        self.canal.enviar({"cmd": "texto", "texto": comando})
-                    except OSError:
-                        pass  # a thread de leitura avisa que o daemon caiu
-            elif tecla == "\b":
-                self._linha = self._linha[:-1]
-            elif tecla in ("\x03", "\x1b"):  # Ctrl+C e Esc limpam a linha
-                self._linha = ""
-            elif tecla.isprintable():
-                self._linha += tecla
-            with self._trava:
-                self._prompt()
+    def _tecla(self, tecla: str) -> bool:
+        """Trata uma tecla. False = fechar o console."""
+        atual = self._pilha[-1]
+        opcoes = self._tela().opcoes
+        if tecla in ("\x00", "\xe0"):  # tecla especial: o código vem em seguida
+            codigo = msvcrt.getwch()
+            if codigo in "HP":
+                atual[2] = (atual[2] + (1 if codigo == "P" else -1)) % len(opcoes)
+        elif tecla == "\r":
+            return self._escolher(opcoes[min(atual[2], len(opcoes) - 1)])
+        elif tecla == "\x1b":
+            self._voltar()
+        elif tecla in "123456789" and int(tecla) <= len(opcoes):
+            atual[2] = int(tecla) - 1
+        return True
+
+    def _voltar(self) -> None:
+        self._resposta = ""
+        if len(self._pilha) > 1:
+            self._pilha.pop()
+
+    def _escolher(self, opcao: telas.Opcao) -> bool:
+        tipo, _, alvo = opcao.acao.partition(":")
+        self._resposta = ""
+        if tipo == "sair":
+            return False
+        if tipo == "voltar":
+            self._voltar()
+        elif tipo == "ir":
+            self._pilha.append([alvo, opcao.alvo, 0])
+        else:
+            if alvo == "atrelar":
+                self._resposta = "Atrelando a você…"
+            try:
+                self.canal.enviar({"cmd": alvo, "id": opcao.alvo})
+            except OSError:
+                pass  # a thread de leitura percebe que o daemon caiu
+        return True
+
+
+def recortar(blocos: list[list[str]], escolhida: int, cabe: int) -> list[str]:
+    """Trecho da lista que cabe na tela, em volta da opção escolhida."""
+    inicio = fim = escolhida
+    usado = len(blocos[escolhida])
+    while True:
+        if fim + 1 < len(blocos) and usado + len(blocos[fim + 1]) <= cabe:
+            fim += 1
+            usado += len(blocos[fim])
+        elif inicio > 0 and usado + len(blocos[inicio - 1]) <= cabe:
+            inicio -= 1
+            usado += len(blocos[inicio])
+        else:
+            return [linha for b in blocos[inicio:fim + 1] for linha in b]
 
 
 def executar() -> int:

@@ -23,7 +23,12 @@ class TestPopups(unittest.TestCase):
         self.raiz = tk.Tk()
         self.raiz.withdraw()
         self.addCleanup(self.raiz.destroy)
-        self.p = popup.Popups(self.raiz, Config(som=False, max_visiveis=2))
+        self.addCleanup(lambda: self.p.fechar_todos())
+        self.pedidos = []
+        self.p = popup.Popups(self.raiz, Config(som=False, popup_maximo=2), self.atrelar)
+
+    def atrelar(self, card, ao_terminar):
+        self.pedidos.append((card, ao_terminar))
 
     def titulos(self):
         return [a.card.titulo for a in self.p._abertos]
@@ -61,9 +66,57 @@ class TestPopups(unittest.TestCase):
             clicar(janela, "Copiar")
         copiar.assert_called_once_with("a\nStatus: Aberto\nhttps://x.com/1")
 
-    def test_fecha_sozinho(self):
-        self.p.cfg = Config(som=False, fechar_apos=1)
-        self.p.mostrar(Card("a"))
+    def acao(self, **extra):
+        self.p.mostrar(Card("A-1  x", id="1", chave="A-1", acoes=True, **extra))
+        return self.p._abertos[0]
+
+    def test_nao_fazer_nada_apos_o_tempo(self):
+        self.p.cfg = Config(som=False, popup_segundos=1)
+        p = self.acao()
+        self.assertEqual(p._contador.cget("text"), "1 s   Não fazer nada")
         self.raiz.after(1300, self.raiz.quit)
         self.raiz.mainloop()
+        self.assertEqual((self.titulos(), self.pedidos), ([], []))
+
+    def test_aviso_sem_acoes_nao_expira(self):
+        self.p.mostrar(Card("erro"))
+        self.assertIsNone(self.p._abertos[0]._relogio)
+
+    def test_atrelar_com_sucesso(self):
+        p = self.acao()
+        self.assertTrue(clicar(p.janela, "Atrelar a mim"))
+        self.assertIsNone(p._relogio)  # o tempo não pode fechar no meio do pedido
+        self.assertFalse(clicar(p.janela, "Atrelar a mim"))  # sem clique duplo
+        self.pedidos[0][1](True, "A-1 atrelado a você.")
+        self.assertTrue(clicar(p.janela, "A-1 atrelado"))
+
+    def test_atrelar_com_falha_devolve_os_botoes(self):
+        p = self.acao()
+        clicar(p.janela, "Atrelar a mim")
+        self.pedidos[0][1](False, "o card já está com Bia")
+        self.assertTrue(clicar(p.janela, "Não foi possível atrelar: o card já está com Bia"))
+        self.assertTrue(clicar(p.janela, "Atrelar a mim"))
+        self.assertEqual(len(self.pedidos), 2)
+
+    def test_resposta_depois_de_fechar(self):
+        p = self.acao()
+        clicar(p.janela, "Atrelar a mim")
+        p.fechar()
+        self.pedidos[0][1](True, "ok")
+
+    def test_resolver_ainda_nao_faz_nada(self):
+        p = self.acao()
+        clicar(p.janela, "Resolver sem atrelar a mim")
+        clicar(p.janela, "Resolver sem atrelar a mim")
+        self.assertTrue(clicar(p.janela, "Resolver ainda não foi configurado"))
+        self.assertEqual(self.pedidos, [])
+        self.assertTrue(clicar(p.janela, "40 s"))  # os outros botões continuam lá
         self.assertEqual(self.titulos(), [])
+
+    def test_meu_card_nao_oferece_atrelar(self):
+        self.assertFalse(clicar(self.acao(meu=True).janela, "Atrelar a mim"))
+
+    def test_mesmo_card_nao_empilha(self):
+        self.acao()
+        self.acao()
+        self.assertEqual(len(self.titulos()), 1)

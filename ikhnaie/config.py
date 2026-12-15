@@ -1,20 +1,22 @@
-"""Leitura e validação do config.toml."""
+"""Leitura e validação do .env."""
 from __future__ import annotations
 
 import re
 import shutil
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import caminhos, registro
 
 
-JQL_PADRAO = "assignee = currentUser() AND statusCategory != Done"
-
-
 class ErroConfig(Exception):
-    """Problema no config.toml, com mensagem pronta para o usuário."""
+    """Problema no .env, com mensagem pronta para o usuário."""
+
+
+@dataclass(frozen=True)
+class Board:
+    nome: str
+    colunas: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -22,23 +24,50 @@ class Config:
     site: str = ""
     email: str = ""
     token: str = ""
-    jql: str = JQL_PADRAO
+    boards: tuple[Board, ...] = ()
+    outros: tuple[str, ...] = ()
     intervalo: int = 30
-    fechar_apos: int = 0
-    max_visiveis: int = 3
+    lembrete: int = 30
+    popup_segundos: int = 40
+    popup_maximo: int = 3
     som: bool = True
     nivel_log: str = "TRACE"
 
     def __repr__(self) -> str:  # o token nunca aparece em logs ou tracebacks
         return (f"Config(site={self.site!r}, email={'definido' if self.email else 'vazio'}, "
-                f"token={'definido' if self.token else 'vazio'}, jql={self.jql!r}, "
-                f"intervalo={self.intervalo}, fechar_apos={self.fechar_apos}, "
-                f"max_visiveis={self.max_visiveis}, som={self.som}, nivel_log={self.nivel_log})")
+                f"token={'definido' if self.token else 'vazio'}, boards={self.boards}, "
+                f"outros={self.outros}, intervalo={self.intervalo}, lembrete={self.lembrete}, "
+                f"popup_segundos={self.popup_segundos}, popup_maximo={self.popup_maximo}, "
+                f"som={self.som}, nivel_log={self.nivel_log})")
 
     @property
     def pendencias(self) -> list[str]:
-        return [f"jira.{nome}" for nome in ("site", "email", "token", "jql")
-                if not getattr(self, nome)]
+        return [nome for nome, valor in (("JIRA_SITE", self.site), ("JIRA_EMAIL", self.email),
+                                         ("JIRA_TOKEN", self.token), ("BOARD_1_NOME", self.boards))
+                if not valor]
+
+
+def ler_env(texto: str) -> dict[str, str]:
+    valores = {}
+    for n, linha in enumerate(texto.splitlines(), 1):
+        linha = linha.strip()
+        if not linha or linha.startswith("#"):
+            continue
+        chave, igual, valor = linha.partition("=")
+        chave, valor = chave.removeprefix("export ").strip(), valor.strip()
+        if not igual or not re.fullmatch(r"\w+", chave):
+            # Sem mostrar a linha: ela pode conter um pedaço do token
+            raise ErroConfig(f".env, linha {n}: use o formato NOME=valor")
+        if len(valor) >= 2 and valor[0] == valor[-1] and valor[0] in "\"'":
+            valor = valor[1:-1]
+        else:
+            valor = re.split(r"\s+#", valor, maxsplit=1)[0]
+        valores[chave] = valor.strip()
+    return valores
+
+
+def _lista(texto: str) -> tuple[str, ...]:
+    return tuple(p.strip() for p in texto.split(",") if p.strip())
 
 
 def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
@@ -46,40 +75,46 @@ def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
         shutil.copyfile(caminhos.CONFIG_EXEMPLO, arquivo)
     try:
         # utf-8-sig: o Bloco de Notas pode gravar com BOM
-        dados = tomllib.loads(arquivo.read_text(encoding="utf-8-sig"))
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
-        raise ErroConfig(f"config.toml inválido: {e}") from None
+        env = ler_env(arquivo.read_text(encoding="utf-8-sig"))
+    except UnicodeDecodeError:
+        raise ErroConfig(".env: salve o arquivo com a codificação UTF-8") from None
 
-    def ler(secao: str, chave: str, padrao, minimo: int = 0, maximo: int = 0):
-        tabela = dados.get(secao, {})
-        valor = tabela.get(chave, padrao) if isinstance(tabela, dict) else padrao
-        if type(valor) is not type(padrao):
-            raise ErroConfig(f"{secao}.{chave}: valor de tipo errado")
-        if isinstance(valor, str):
-            return valor.strip()
-        if type(valor) is int and not minimo <= valor <= maximo:
-            raise ErroConfig(f"{secao}.{chave}: use um valor entre {minimo} e {maximo}")
-        return valor
+    def numero(chave: str, padrao: int, minimo: int, maximo: int) -> int:
+        texto = env.get(chave) or str(padrao)
+        if not texto.isdecimal() or not minimo <= int(texto) <= maximo:
+            raise ErroConfig(f"{chave}: use um número entre {minimo} e {maximo}")
+        return int(texto)
 
-    site = ler("jira", "site", "").lower()
+    site = env.get("JIRA_SITE", "").lower()
     if site:
         # Aceita também um link qualquer copiado do Jira. Só atlassian.net, porque o
         # token é enviado para este endereço.
         achado = re.fullmatch(r"(?:https://)?([a-z0-9-]+\.atlassian\.net)(?:/.*)?", site)
         if not achado:
-            raise ErroConfig("jira.site: use o endereço do Jira, como suaempresa.atlassian.net")
+            raise ErroConfig("JIRA_SITE: use o endereço do Jira, como suaempresa.atlassian.net")
         site = achado[1]
-    nivel = ler("log", "nivel", "TRACE").upper()
+
+    boards = []
+    numeros = sorted(int(m[1]) for c in env if (m := re.fullmatch(r"BOARD_(\d+)_NOME", c)))
+    for n in numeros:
+        if nome := env[f"BOARD_{n}_NOME"]:
+            colunas = _lista(env.get(f"BOARD_{n}_COLUNAS", ""))
+            if not colunas:
+                raise ErroConfig(f"BOARD_{n}_COLUNAS: informe ao menos uma coluna")
+            boards.append(Board(nome, colunas))
+
+    som = (env.get("POPUP_SOM") or "sim").lower()
+    if som not in ("sim", "não", "nao", "true", "false", "1", "0"):
+        raise ErroConfig("POPUP_SOM: use sim ou não")
+    nivel = (env.get("LOG_NIVEL") or "TRACE").upper()
     if nivel not in registro.NIVEIS:
-        raise ErroConfig(f"log.nivel: use um destes: {', '.join(registro.NIVEIS)}")
+        raise ErroConfig(f"LOG_NIVEL: use um destes: {', '.join(registro.NIVEIS)}")
     return Config(
-        site=site,
-        email=ler("jira", "email", ""),
-        token=ler("jira", "token", ""),
-        jql=ler("jira", "jql", JQL_PADRAO),
-        intervalo=ler("jira", "intervalo_segundos", 30, 15, 3600),
-        fechar_apos=ler("popup", "fechar_apos_segundos", 0, 0, 86400),
-        max_visiveis=ler("popup", "maximo_visiveis", 3, 1, 6),
-        som=ler("popup", "som", True),
-        nivel_log=nivel,
+        site=site, email=env.get("JIRA_EMAIL", ""), token=env.get("JIRA_TOKEN", ""),
+        boards=tuple(boards), outros=_lista(env.get("OUTROS_RESPONSAVEIS", "")),
+        intervalo=numero("INTERVALO_SEGUNDOS", 30, 15, 3600),
+        lembrete=numero("LEMBRETE_MINUTOS", 30, 0, 1440),
+        popup_segundos=numero("POPUP_SEGUNDOS", 40, 5, 3600),
+        popup_maximo=numero("POPUP_MAXIMO", 3, 1, 6),
+        som=som in ("sim", "true", "1"), nivel_log=nivel,
     )

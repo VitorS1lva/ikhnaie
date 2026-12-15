@@ -47,3 +47,12 @@ class TestCard(unittest.TestCase):
         c = card([p(t("clique", "file:///C:/x.exe"))], summary="a\x1b[2Jb")
         self.assertEqual(c.links, [])
         self.assertNotIn("\x1b", c.titulo)
+
+    def test_coluna_e_dono(self):
+        issue = {"id": 7, "key": "A-1", "fields": {
+            "summary": "s", "created": "2026-12-15T10:00:00.000-0300",
+            "assignee": {"accountId": "eu", "displayName": "Ana"}}}
+        c = do_jira(issue, "x.atlassian.net", "A Fazer", "eu")
+        self.assertEqual((c.id, c.coluna, c.meu, c.responsavel), ("7", "A Fazer", True, "Ana"))
+        self.assertIn(("Coluna", "A Fazer"), c.campos)
+        self.assertFalse(do_jira(issue, "x.atlassian.net", "A Fazer", "outro").meu)

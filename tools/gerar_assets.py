@@ -20,6 +20,7 @@ PRETO = (20, 20, 20)
 LIMIAR = 128
 DOURADO = (190, 166, 120)
 CINZA = (138, 132, 122)
+ESCALA_CABECALHO = 0.95  # parte da altura ocupada pela logo; o resto é respiro embaixo
 FONTE = "C:/Windows/Fonts/candaral.ttf"  # Candara Light
 NOME, SUBTITULO = "IKHNAIE", "RESOLUÇÃO DE PROBLEMAS"
 
@@ -152,7 +153,7 @@ def escrever(d, x: float, y: float, texto: str, fonte, espaco: float, cor) -> No
 
 def cabecalho(formas, linhas: int) -> Image.Image:
     """Estátua, nome, traço e subtítulo. No Sixel, cada célula vale 10x20 px."""
-    h, ss = linhas * 20, 4
+    h, ss = round(linhas * 20 * ESCALA_CABECALHO), 4
     H = h * ss
     estatua = mascara(formas, h)
     titulo = ImageFont.truetype(FONTE, round(H * 0.38))
@@ -171,7 +172,9 @@ def cabecalho(formas, linhas: int) -> Image.Image:
         escrever(d, x + H * 0.02, base + H * 0.25, SUBTITULO, sub, 0.2, CINZA)
     tela = tela.resize((w, h), Image.Resampling.LANCZOS)
     tela.paste(Image.new("RGB", estatua.size, MARFIM), mask=estatua)
-    return tela
+    inteira = Image.new("RGB", (w, linhas * 20), FUNDO)
+    inteira.paste(tela)
+    return inteira
 
 
 def sixel(img: Image.Image) -> str:
@@ -217,10 +220,12 @@ def main() -> None:
     xs = [x for f in formas for x, _ in f]
     ys = [y for f in formas for _, y in f]
     caminho = "".join("M" + "L".join(f"{x:.2f} {y:.2f}" for x, y in f) + "Z" for f in formas)
-    (ASSETS / "ikhnaie.svg").write_text(
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{min(xs):.2f} {min(ys):.2f} '
-        f'{max(xs) - min(xs):.2f} {max(ys) - min(ys):.2f}">'
-        f'<path fill="#141414" fill-rule="evenodd" d="{caminho}"/></svg>\n', encoding="utf-8")
+    for nome, cor in (("ikhnaie", PRETO), ("ikhnaie-claro", MARFIM)):  # o README usa os dois
+        (ASSETS / f"{nome}.svg").write_text(
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{min(xs):.2f} {min(ys):.2f} '
+            f'{max(xs) - min(xs):.2f} {max(ys) - min(ys):.2f}">'
+            f'<path fill="#{bytes(cor).hex()}" fill-rule="evenodd" d="{caminho}"/></svg>\n',
+            encoding="utf-8")
 
     lados = (16, 20, 24, 32, 40, 48, 64, 128, 256)
     for nome, cor in (("claro", MARFIM), ("escuro", PRETO)):

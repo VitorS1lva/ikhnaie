@@ -22,6 +22,15 @@ class Card:
     origem: str = ""
     quando: datetime = field(default_factory=datetime.now)
     permalink: str = ""
+    # Preenchidos só nos cards do Jira
+    id: str = ""
+    chave: str = ""
+    resumo: str = ""
+    coluna: str = ""
+    responsavel: str = ""
+    meu: bool = False
+    acoes: bool = False  # mostra os botões de ação e a contagem regressiva
+    lembrete: bool = False
 
 
 def url_segura(url: object) -> bool:
@@ -88,20 +97,25 @@ def _nome(campo: object) -> str:
     return limpar(campo.get("displayName") or campo.get("name"))
 
 
-def do_jira(issue: dict, site: str) -> Card:
+def do_jira(issue: dict, site: str, coluna: str = "", eu: str = "") -> Card:
     chave, f = limpar(issue["key"]), issue["fields"]
     leitor = _LeitorAdf()
     texto = re.sub(r"\n{3,}", "\n\n", leitor.texto(f.get("description"))).strip()
     prazo = ""
     if f.get("duedate"):
         prazo = f"{datetime.fromisoformat(f['duedate']):%d/%m/%Y}"
-    campos = [("Status", _nome(f.get("status"))), ("Prioridade", _nome(f.get("priority"))),
+    resumo = " ".join(limpar(f.get("summary")).split())
+    responsavel = _nome(f.get("assignee"))
+    campos = [("Coluna" if coluna else "Status", coluna or _nome(f.get("status"))),
+              ("Prioridade", _nome(f.get("priority"))),
               ("Tipo", _nome(f.get("issuetype"))),
-              ("Responsável", _nome(f.get("assignee")) or "ninguém"), ("Prazo", prazo)]
+              ("Responsável", responsavel or "ninguém"), ("Prazo", prazo)]
     return Card(
-        titulo=f"{chave}  " + " ".join(limpar(f.get("summary")).split()),
+        titulo=f"{chave}  {resumo}",
         texto=texto, campos=[(r, v) for r, v in campos if v], links=leitor.links,
         autor=_nome(f.get("reporter")), origem=_nome(f.get("project")),
         quando=datetime.fromisoformat(f["created"]).astimezone(),
         permalink=f"https://{site}/browse/{chave}",
+        id=str(issue["id"]), chave=chave, resumo=resumo, coluna=coluna, responsavel=responsavel,
+        meu=bool(eu) and (f.get("assignee") or {}).get("accountId") == eu, acoes=True,
     )

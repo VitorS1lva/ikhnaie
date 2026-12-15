@@ -3,36 +3,52 @@ import sys
 import tempfile
 import threading
 import unittest
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
 from ikhnaie import caminhos, registro
-from ikhnaie.config import Config, ErroConfig, carregar
+from ikhnaie.config import Board, Config, ErroConfig, carregar
 
 
 class TestConfig(unittest.TestCase):
     def ler(self, texto, codificacao="utf-8"):
         with tempfile.TemporaryDirectory() as p:
-            arq = Path(p) / "config.toml"
+            arq = Path(p) / ".env"
             arq.write_text(texto, encoding=codificacao)
             return carregar(arq)
 
     def test_exemplo_equivale_aos_padroes(self):
-        self.assertEqual(carregar(caminhos.CONFIG_EXEMPLO), Config())
+        c = carregar(caminhos.CONFIG_EXEMPLO)
+        self.assertEqual(replace(c, boards=()), Config())
+        self.assertEqual(c.boards, (Board("Suporte", ("Primeira resposta", "A Fazer")),
+                                    Board("Melhorias e estabilização", ("A Fazer",))))
+        self.assertEqual(c.pendencias, ["JIRA_SITE", "JIRA_EMAIL", "JIRA_TOKEN"])
 
-    def test_aceita_link_do_jira_e_bom(self):
-        c = self.ler('[jira]\nsite = "https://Empresa.atlassian.net/browse/A-1"', "utf-8-sig")
-        self.assertEqual(c.site, "empresa.atlassian.net")
+    def test_formato_do_env(self):
+        c = self.ler("""# comentário
+JIRA_SITE = https://Empresa.atlassian.net/browse/A-1
+export JIRA_EMAIL="a@b.c"
+JIRA_TOKEN=ATATT3x=#y=1  # nota
+OUTROS_RESPONSAVEIS=Ana, Bia ,
+POPUP_SOM=não
+""", "utf-8-sig")
+        self.assertEqual((c.site, c.email, c.token), ("empresa.atlassian.net", "a@b.c",
+                                                      "ATATT3x=#y=1"))
+        self.assertEqual((c.outros, c.som), (("Ana", "Bia"), False))
 
     def test_recusa_valores_invalidos(self):
-        for texto in ('[jira]\nsite = "https://mau.com/x.atlassian.net"', '[jira]\nsite = "empresa"',
-                      "[jira]\nintervalo_segundos = 1",
-                      '[popup]\nsom = "sim"', '[log]\nnivel = "x"', "[jira"):
+        for texto in ("JIRA_SITE=https://mau.com/x.atlassian.net", "JIRA_SITE=empresa",
+                      "INTERVALO_SEGUNDOS=1", "POPUP_SEGUNDOS=dez", "POPUP_SOM=talvez",
+                      "LOG_NIVEL=x", "BOARD_1_NOME=Suporte", "linha solta"):
             with self.subTest(texto), self.assertRaises(ErroConfig):
                 self.ler(texto)
 
     def test_token_nao_aparece(self):
         self.assertNotIn("ATATT3x", repr(Config(token="ATATT3x")))
+        with self.assertRaises(ErroConfig) as e:
+            self.ler("ATATT3xSegredo")
+        self.assertNotIn("Segredo", str(e.exception))
 
 
 class TestLogs(unittest.TestCase):

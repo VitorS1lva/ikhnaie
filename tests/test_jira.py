@@ -1,176 +1,43 @@
 import json
-import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from ikhnaie.config import Config
-from ikhnaie.jira import (FALHAS_PARA_AVISAR, Api, ErroJira, Estado, LimiteDeUso, Monitor,
-                          NaoEncontrado)
+from ikhnaie.config import Board, Config
+from ikhnaie.jira import Api, ErroJira, LimiteDeUso, igual
 
 CFG = Config(site="x.atlassian.net", email="a@b.c", token="t")
-
-
-class ApiFalsa:
-    def __init__(self):
-        self.filtro, self.excluidos, self.malformados = [], set(), set()
-        self.erro = self.erro_acesso = None
-
-    def conferir_acesso(self):
-        if self.erro_acesso:
-            raise self.erro_acesso
-        return "Ana"
-
-    def ids(self, jql):
-        if self.erro:
-            raise self.erro
-        return [str(i) for i in self.filtro]
-
-    def issue(self, id_):
-        if int(id_) in self.excluidos:
-            raise NaoEncontrado
-        if int(id_) in self.malformados:
-            return {"key": f"A-{id_}", "fields": None}
-        return {"key": f"A-{id_}", "fields": {"summary": "s", "created":
-                                              "2026-12-15T10:00:00.000-0300"}}
-
-
-class TestMonitor(unittest.TestCase):
-    def setUp(self):
-        pasta = tempfile.TemporaryDirectory()
-        self.addCleanup(pasta.cleanup)
-        self.arquivo = Path(pasta.name) / "estado.json"
-        self.api = ApiFalsa()
-        self.cards, self.avisos, self.situacao = [], [], ""
-        self.m = self.novo(CFG)
-
-    def novo(self, cfg):
-        return Monitor(cfg, lambda c: self.cards.append(c.titulo.split()[0]),
-                       lambda s: setattr(self, "situacao", s), self.avisos.append,
-                       lambda cfg: self.api, Estado(self.arquivo))
-
-    def test_so_avisa_dos_novos_e_uma_vez(self):
-        self.api.filtro = [1, 2]
-        self.m.passo()
-        self.assertEqual(self.cards, [])
-        self.api.filtro = [1, 2, 3, 4]
-        self.m.passo()
-        self.m.passo()
-        self.assertEqual(self.cards, ["A-3", "A-4"])
-        self.assertEqual(self.situacao, "monitorando o Jira (4 no filtro)")
-
-    def test_card_que_sai_e_volta_avisa_de_novo(self):
-        for filtro in ([1], [], [1]):
-            self.api.filtro = filtro
-            self.m.passo()
-        self.assertEqual(self.cards, ["A-1"])
-
-    def test_filtro_vazio_no_inicio(self):
-        self.m.passo()
-        self.api.filtro = [5]
-        self.m.passo()
-        self.assertEqual(self.cards, ["A-5"])
-
-    def test_reinicio_recupera_o_que_chegou_desligado(self):
-        self.api.filtro = [1]
-        self.m.passo()
-        self.api.filtro = [1, 2]
-        self.novo(CFG).passo()
-        self.assertEqual(self.cards, ["A-2"])
-
-    def test_trocar_o_filtro_nao_despeja_cards(self):
-        self.m.passo()
-        self.api.filtro = [1, 2, 3]
-        self.novo(Config(site=CFG.site, email=CFG.email, token="t", jql="project = B")).passo()
-        self.assertEqual(self.cards, [])
-
-    def test_falha_no_meio_nao_perde_nem_repete(self):
-        self.m.passo()
-        self.api.filtro = [1, 2]
-        original = self.api.issue
-
-        def cair(id_):
-            if id_ == "2":
-                raise OSError("caiu")
-            return original(id_)
-        self.api.issue = cair
-        with self.assertLogs("ikhnaie.jira", "WARNING"):
-            self.m.passo()
-        self.api.issue = original
-        self.m.passo()
-        self.assertEqual(self.cards, ["A-1", "A-2"])
-
-    def test_excluido_e_malformado_nao_travam(self):
-        self.m.passo()
-        self.api.filtro, self.api.excluidos, self.api.malformados = [1, 2, 3], {1}, {2}
-        with self.assertLogs("ikhnaie.jira", "WARNING"):
-            self.m.passo()
-        self.assertEqual(self.cards, ["A-2", "A-3"])
-
-    def test_token_expirado_nao_vira_filtro_vazio(self):
-        self.api.filtro = [1]
-        self.m.passo()
-        self.api.filtro, self.api.erro_acesso = [], ErroJira("token")
-        with self.assertLogs("ikhnaie.jira", "ERROR"):
-            self.m.passo()
-            self.m.passo()
-        self.assertEqual(self.avisos, ["token"])  # avisa uma vez só
-        self.api.filtro, self.api.erro_acesso = [1], None
-        self.m.passo()
-        self.assertEqual(self.cards, [])
-
-    def test_rede_so_avisa_apos_varias_falhas_e_se_recupera(self):
-        self.api.erro = OSError("sem rede")
-        with self.assertLogs("ikhnaie.jira", "WARNING"):
-            for _ in range(FALHAS_PARA_AVISAR - 1):
-                self.m.passo()
-            self.assertEqual(self.avisos, [])
-            espera = self.m.passo()
-        self.assertEqual(len(self.avisos), 1)
-        self.assertLessEqual(espera, 300)
-        self.api.erro = None
-        self.assertEqual(self.m.passo(), 30)
-
-    def test_respeita_limite_de_uso(self):
-        self.api.erro = LimiteDeUso(42)
-        with self.assertLogs("ikhnaie.jira", "WARNING"):
-            self.assertEqual(self.m.passo(), 42)
-
-    def test_pausa_nao_perde_cards(self):
-        self.m.passo()
-        self.m.pausado = True
-        self.api.filtro = [1]
-        self.assertIsNone(self.m.passo())
-        self.m.pausado = False
-        self.m.passo()
-        self.assertEqual(self.cards, ["A-1"])
-
-    def test_sem_configuracao_espera(self):
-        self.assertIsNone(self.novo(Config()).passo())
-        self.assertIn("jira.token", self.situacao)
+CONFIG_BOARD = {"filter": {"id": "10"}, "subQuery": {"query": ""}, "columnConfig": {"columns": [
+    {"name": "Backlog", "statuses": [{"id": "1"}]},
+    {"name": "Primeira resposta", "statuses": [{"id": "2"}]},
+    {"name": "A Fazer", "statuses": [{"id": "3"}, {"id": "4"}]}]}}
 
 
 class Servidor(BaseHTTPRequestHandler):
+    """Responde por (último trecho do caminho + página)."""
     respostas: dict = {}
     pedidos: list = []
 
     def log_message(self, *a):
         pass
 
-    def do_GET(self):
+    def responder(self):
         url = urlsplit(self.path)
         consulta = {k: v[0] for k, v in parse_qs(url.query).items()}
-        self.pedidos.append((url.path, consulta, self.headers["Authorization"]))
+        corpo = self.rfile.read(int(self.headers["Content-Length"] or 0))
+        self.pedidos.append((self.command, url.path, consulta, self.headers["Authorization"],
+                             json.loads(corpo) if corpo else None))
         codigo, cabecalhos, corpo = self.respostas[
             url.path.rsplit("/", 1)[1] + consulta.get("nextPageToken", "")]
-        dados = json.dumps(corpo).encode()
+        dados = b"" if corpo is None else json.dumps(corpo).encode()
         self.send_response(codigo)
         for k, v in {**cabecalhos, "Content-Length": str(len(dados))}.items():
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(dados)
+
+    do_GET = do_PUT = responder
 
 
 class TestApi(unittest.TestCase):
@@ -184,14 +51,54 @@ class TestApi(unittest.TestCase):
         self.api = Api(CFG)
         self.api._base = self.url
 
-    def test_paginacao_e_ordem(self):
+    def test_busca_paginada(self):
         Servidor.respostas = {
-            "jql": (200, {}, {"issues": [{"id": "10"}, {"id": "9"}], "nextPageToken": "B"}),
+            "jql": (200, {}, {"issues": [{"id": "1"}], "nextPageToken": "B"}),
             "jqlB": (200, {}, {"issues": [{"id": "2"}], "isLast": True})}
-        self.assertEqual(self.api.ids('project = "A B"'), ["2", "9", "10"])
-        _, consulta, autorizacao = Servidor.pedidos[0]
-        self.assertEqual(consulta["jql"], 'project = "A B"')
+        self.assertEqual([i["id"] for i in self.api.buscar('x = "A B"')], ["1", "2"])
+        _, _, consulta, autorizacao, _ = Servidor.pedidos[0]
+        self.assertEqual(consulta["jql"], 'x = "A B"')
         self.assertEqual(autorizacao, "Basic YUBiLmM6dA==")
+
+    def test_board_e_colunas(self):
+        Servidor.respostas = {
+            "board": (200, {}, {"values": [{"id": 5, "name": "Suporte"},
+                                           {"id": 6, "name": "Suporte antigo"}], "isLast": True}),
+            "configuration": (200, {}, CONFIG_BOARD)}
+        q = self.api.quadro(Board("suporte", ("primeira RESPOSTA", "Á fazer")), ("id:1",))
+        self.assertEqual(q.colunas, {"2": "Primeira resposta", "3": "A Fazer", "4": "A Fazer"})
+        self.assertEqual(q.jql, 'filter = 10 AND status IN (2, 3, 4) AND (assignee = currentUser()'
+                         ' OR assignee IS EMPTY OR assignee IN ("id:1")) ORDER BY created ASC')
+        with self.assertRaises(ErroJira) as e:
+            self.api.quadro(Board("Suporte", ("Feito",)), ())
+        self.assertIn("Backlog, Primeira resposta, A Fazer", str(e.exception))
+        with self.assertRaises(ErroJira):
+            self.api.quadro(Board("Outro", ("A Fazer",)), ())
+
+    def test_usuario_exige_nome_exato(self):
+        Servidor.respostas = {"search": (200, {}, [{"accountId": "1", "displayName": "Rui Alves"},
+                                                   {"accountId": "2", "displayName": "Rui AI"}])}
+        self.assertEqual(self.api.usuario("rui ai"), "2")
+        with self.assertRaises(ErroJira):
+            self.api.usuario("Rui")
+
+    def dono(self, quem):
+        Servidor.respostas = {"7": (200, {}, {"fields": {"assignee": quem and {
+            "accountId": quem, "displayName": quem}}}), "assignee": (204, {}, None)}
+        Servidor.pedidos.clear()
+        self.api.atribuir("7", "eu", ("ia",))
+        return [(p[0], p[4]) for p in Servidor.pedidos if p[0] != "GET"]
+
+    def test_atribuir(self):
+        self.assertEqual(self.dono(None), [("PUT", {"accountId": "eu"})])
+        self.assertEqual(self.dono("ia"), [("PUT", {"accountId": "eu"})])
+        self.assertEqual(self.dono("eu"), [])
+
+    def test_atribuir_nao_tira_de_outra_pessoa(self):
+        with self.assertRaises(ErroJira) as e:
+            self.dono("Bia")
+        self.assertIn("já está com Bia", str(e.exception))
+        self.assertEqual([p[0] for p in Servidor.pedidos], ["GET"])
 
     def test_erros(self):
         for codigo, cabecalhos, corpo, erro in (
@@ -200,7 +107,7 @@ class TestApi(unittest.TestCase):
                 (429, {"Retry-After": "7"}, {}, LimiteDeUso), (503, {}, {}, OSError)):
             with self.subTest(codigo), self.assertRaises(erro) as e:
                 Servidor.respostas = {"myself": (codigo, cabecalhos, corpo)}
-                self.api.conferir_acesso()
+                self.api.eu()
             if codigo == 400:
                 self.assertIn("campo X não existe", str(e.exception))
 
@@ -208,5 +115,9 @@ class TestApi(unittest.TestCase):
         Servidor.respostas = {"myself": (302, {"Location": self.url + "outro"}, {}),
                               "outro": (200, {}, {})}
         with self.assertRaises(OSError):
-            self.api.conferir_acesso()
+            self.api.eu()
         self.assertEqual(len(Servidor.pedidos), 1)
+
+    def test_igual(self):
+        self.assertTrue(igual(" Á  FAZER", "a fazer"))
+        self.assertFalse(igual("A Fazer", "Fazer"))

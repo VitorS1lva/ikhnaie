@@ -1,10 +1,11 @@
-"""O daemon: junta bandeja, popups, monitor do Jira, logs e consoles.
+"""O daemon: junta bandeja, popups, monitor dos boards, logs e consoles.
 
 Threads: a principal é dona do Tk; as demais pedem algo a ela por `na_principal`.
 """
 from __future__ import annotations
 
 import ctypes
+import dataclasses
 import logging
 import os
 import platform
@@ -21,27 +22,13 @@ from typing import Callable
 
 from . import VERSAO, caminhos, ipc, lancador, registro
 from .bandeja import Bandeja, Itens
-from .card import Card
+from .card import Card, url_segura
 from .config import Config, ErroConfig, carregar
+from .jira import ErroJira, LimiteDeUso
+from .monitor import Monitor
 from .popup import Popups
-from .jira import Monitor
 
 log = registro.obter("daemon")
-
-AJUDA = """\
-  status          situação do monitoramento e da sessão
-  testar          mostra um popup de exemplo
-  cards           últimos cards recebidos
-  abrir N         mostra de novo o popup do card N
-  pausar          para de consultar o Jira
-  retomar         volta a consultar e traz o que chegou durante a pausa
-  config          abre o config.toml
-  recarregar      aplica as mudanças do config.toml
-  logs            abre a pasta de logs
-  nivel NIVEL     nível mostrado aqui (trace, debug, info, warning, error)
-  limpar          limpa a tela
-  sair            fecha só este console; o Ikhnaie continua na bandeja
-  encerrar        encerra o Ikhnaie por completo"""
 
 
 class Transmissor(logging.Handler):
@@ -72,10 +59,9 @@ class Daemon:
                   os.getpid())
 
         self.situacao = "iniciando"
-        self.total = 0
-        self.cards: deque[Card] = deque(maxlen=20)
         self._fila: queue.Queue[Callable[[], None]] = queue.Queue()
         self._encerrando = False
+        self._ultima_volta = time.monotonic()
         self._console_pedido = float("-inf")
 
         try:
@@ -90,9 +76,10 @@ class Daemon:
         self.raiz.withdraw()
         self.raiz.report_callback_exception = lambda t, v, tb: log.error(
             "Falha na interface", exc_info=(t, v, tb))
-        self.popups = Popups(self.raiz, self.cfg)
+        self.popups = Popups(self.raiz, self.cfg, self._atrelar_no_popup)
         self.bandeja = Bandeja(self._menu, self._abrir_console)
-        self.monitor = Monitor(self.cfg, self._card_recebido, self._mudou, self._falhou)
+        self.monitor: Monitor | None = None  # o Monitor já chama _publicar ao ser criado
+        self.monitor = Monitor(self.cfg, self._avisar, self._mudou, self._publicar, self._falhou)
 
     def executar(self) -> None:
         self.servidor.iniciar()
@@ -113,6 +100,7 @@ class Daemon:
         self._fila.put(acao)
 
     def _girar_fila(self) -> None:
+        self._ultima_volta = time.monotonic()
         while not self._fila.empty():
             try:
                 self._fila.get()()
@@ -133,19 +121,18 @@ class Daemon:
     def _forcar_fim(self) -> None:
         """Só roda se a thread principal não terminar sozinha."""
         quadro = sys._current_frames().get(threading.main_thread().ident)
-        log.error("A interface travou ao encerrar; forçando. Estava em:\n%s",
+        log.error("A interface travou ao encerrar; forçando. Última atividade há %.1f s, pedido "
+                  "%s. Estava em:\n%s", time.monotonic() - self._ultima_volta,
+                  "atendido" if self._encerrando else "não atendido",
                   "".join(traceback.format_stack(quadro)))
         self.bandeja.encerrar()
         self.servidor.publicar({"tipo": "fim"})
         time.sleep(0.3)
         os._exit(1)
 
-    # --- eventos do monitor (thread do Jira) ---
+    # --- eventos do monitor (thread do monitor) ---
 
-    def _card_recebido(self, card: Card) -> None:
-        self.total += 1
-        self.cards.append(card)
-        log.info("Novo card: %s", card.titulo)
+    def _avisar(self, card: Card) -> None:
         self.na_principal(lambda: self.popups.mostrar(card))
 
     def _mudou(self, situacao: str) -> None:
@@ -153,11 +140,28 @@ class Daemon:
             self.situacao = situacao
             log.info("Situação: %s", situacao)
             self.bandeja.atualizar(f"Ikhnaie: {situacao}")
+            self._publicar()
+
+    def _estado(self) -> dict:
+        return {"tipo": "estado", "situacao": self.situacao,
+                "pausado": self.monitor.pausado,
+                "boards": [{"nome": b.nome, "colunas": b.colunas,
+                            "cards": [self._resumir(c) for c in b.cards]}
+                           for b in self.monitor.boards]}
+
+    @staticmethod
+    def _resumir(card: Card) -> dict:
+        return dataclasses.asdict(card) | {"quando": f"{card.quando:%d/%m/%Y %H:%M}"}
+
+    def _publicar(self) -> None:
+        if self.monitor:
+            self.servidor.publicar(self._estado())
 
     def _falhou(self, texto: str) -> None:
         card = Card("O monitoramento do Jira parou",
                     f"Motivo: {texto}.\n\nO Ikhnaie continua tentando. Se for algo na "
-                    "configuração, corrija o config.toml e digite recarregar no console.")
+                    "configuração, corrija o .env e escolha Opções > Aplicar configuração no "
+                    "console.")
         self.na_principal(lambda: self.popups.mostrar(card))
 
     # --- ações da bandeja e do console ---
@@ -167,7 +171,7 @@ class Daemon:
         return [
             ("Abrir console", self._abrir_console),
             ("Retomar monitoramento" if pausado else "Pausar monitoramento",
-             lambda: self.monitor.pausar(not pausado)),
+             lambda: self._pausar(not pausado)),
             ("Testar popup", self._testar),
             None,
             ("Abrir configuração", self._abrir_config),
@@ -185,13 +189,42 @@ class Daemon:
             self._console_pedido = time.monotonic()
             lancador.abrir_console()
 
+    def _pausar(self, sim: bool) -> None:
+        self.monitor.pausar(sim)
+        self._publicar()
+
     def _testar(self) -> None:
-        card = Card("Card de exemplo do Ikhnaie",
+        card = Card("ABC-123  Card de exemplo do Ikhnaie",
                     "Se você está vendo isto, os popups estão funcionando. "
-                    "Os cards do Jira aparecem neste formato.",
-                    campos=[("Prioridade", "Alta"), ("Responsável", "Equipe de suporte")],
-                    origem="Exemplo", autor="Ikhnaie")
+                    "Nenhum botão daqui altera o Jira.",
+                    campos=[("Coluna", "A Fazer"), ("Prioridade", "Alta"),
+                            ("Responsável", "ninguém")],
+                    origem="Exemplo", autor="Ikhnaie", acoes=True)
         self.na_principal(lambda: self.popups.mostrar(card))
+
+    def _atrelar(self, card: Card) -> tuple[bool, str]:
+        """Faz rede: rode fora da thread principal."""
+        if not card.id:
+            return True, "Exemplo: nada foi alterado no Jira."
+        try:
+            self.monitor.atrelar(card.id)
+        except (ErroJira, LimiteDeUso) as e:
+            log.warning("%s não foi atrelado: %s", card.chave, e)
+            return False, str(e)
+        except (OSError, ValueError) as e:
+            log.warning("%s não foi atrelado: %s", card.chave, e)
+            return False, "sem conexão com o Jira"
+        except Exception as e:
+            log.exception("Falha ao atrelar %s", card.chave)
+            return False, f"erro inesperado ({type(e).__name__})"
+        log.info("%s atrelado a você", card.chave)
+        return True, f"{card.chave} atrelado a você."
+
+    def _atrelar_no_popup(self, card: Card, ao_terminar: Callable[[bool, str], None]) -> None:
+        def trabalho():
+            resultado = self._atrelar(card)
+            self.na_principal(lambda: ao_terminar(*resultado))
+        threading.Thread(target=trabalho, name="atrelar", daemon=True).start()
 
     def _abrir_config(self) -> None:
         subprocess.Popen(["notepad.exe", str(caminhos.CONFIG)])
@@ -207,86 +240,70 @@ class Daemon:
             cfg = carregar()
         except (ErroConfig, OSError) as e:
             log.warning("Configuração recusada: %s", e)
-            return "Nada mudou. Corrija o arquivo e digite recarregar de novo."
+            return f"Nada mudou. {e}"
         self.cfg = self.popups.cfg = cfg
         self._aplicar_nivel()
         self.monitor.configurar(cfg)
-        log.info("Configuração recarregada")
-        return ""
+        log.info("Configuração aplicada")
+        return "Configuração aplicada."
 
     def _duracao(self) -> str:
         return str(datetime.now() - self.inicio).split(".")[0]
 
-    # --- comandos recebidos dos consoles ---
+    # --- pedidos dos consoles (cada console tem sua thread de leitura) ---
 
     def _atender(self, cliente: ipc.Cliente, msg: dict) -> None:
         cmd = msg.get("cmd")
         if cmd == "entrar":
+            cliente.enviar({"tipo": "sessao", "inicio": f"{self.inicio:%d/%m/%Y às %H:%M:%S}"})
             for m in list(self.transmissor.recentes):
                 cliente.enviar(m)
+            cliente.enviar(self._estado())
             cliente.interativo = True
             log.debug("Console conectado")
-        elif cmd == "sessao":
-            cliente.enviar({"tipo": "sessao",
-                            "inicio": f"{self.inicio:%d/%m/%Y às %H:%M:%S}"})
-        elif cmd == "focar":
+            return
+        if cmd == "focar":
             cliente.enviar({"tipo": "resposta", "consoles": len(self.servidor.consoles)})
             self.servidor.publicar({"tipo": "focar"})
-        elif cmd == "erro":
+            return
+        if cmd == "erro":
             log.error("Erro no console:\n%s", msg.get("texto"))
-        elif cmd == "texto":
-            texto = str(msg.get("texto", "")).strip()
-            log.debug("Comando: %s", texto)
-            if resposta := self._comando(texto):
-                cliente.enviar({"tipo": "resposta", "texto": resposta})
+            return
+        log.debug("Pedido do console: %s", msg)
+        if texto := self._executar_pedido(str(cmd), str(msg.get("id", ""))):
+            cliente.enviar({"tipo": "resposta", "texto": texto})
 
-    def _comando(self, texto: str) -> str:
-        """Executa um comando. Texto vazio = o efeito já aparece como evento."""
-        nome, _, arg = texto.partition(" ")
-        nome, arg = nome.lower(), arg.strip()
-        match nome:
-            case "ajuda" | "help" | "?":
-                return AJUDA
-            case "status":
-                return (f"  Jira       {self.situacao}\n"
-                        f"  Cards      {self.total} nesta sessão\n"
-                        f"  Sessão     iniciada em {self.inicio:%d/%m/%Y às %H:%M:%S}, "
-                        f"há {self._duracao()}\n"
-                        f"  Log        {self.arquivo_log.name}")
+    def _executar_pedido(self, cmd: str, id_: str) -> str:
+        """Devolve o texto a mostrar. Vazio = o efeito já aparece na tela."""
+        match cmd:
+            case "atrelar" | "abrir":
+                # O console só manda o id; o endereço vem do card que o daemon conhece
+                card = self.monitor.card(id_)
+                if not card:
+                    return "Este card não está mais nas colunas monitoradas."
+                if cmd == "atrelar":
+                    ok, texto = self._atrelar(card)
+                    return texto if ok else f"Não foi possível atrelar: {texto}"
+                if url_segura(card.permalink):
+                    os.startfile(card.permalink)
+                return f"{card.chave} aberto no navegador."
+            case "pausar" | "retomar":
+                self._pausar(cmd == "pausar")
             case "testar":
                 self._testar()
                 return "Popup de exemplo enviado."
-            case "cards":
-                if not self.cards:
-                    return "Nenhum card nesta sessão."
-                return "\n".join(f"  {i:>2}  {c.quando:%d/%m %H:%M}  {c.titulo}"
-                                 for i, c in enumerate(self.cards, 1))
-            case "abrir":
-                if not arg.isdecimal() or not 1 <= int(arg) <= len(self.cards):
-                    return "Informe o número que aparece no comando cards. Exemplo: abrir 1"
-                card = self.cards[int(arg) - 1]
-                self.na_principal(lambda: self.popups.mostrar(card))
-                return ""
-            case "pausar" | "retomar":
-                self.monitor.pausar(nome == "pausar")
-                return ""
             case "config":
                 self._abrir_config()
-                return "Depois de salvar o arquivo, digite recarregar."
+                return "Depois de salvar o arquivo, escolha Aplicar configuração."
             case "recarregar":
                 return self._recarregar()
             case "logs":
                 self._abrir_logs()
-                return ""
-            case "nivel" | "nível":
-                if arg.upper() not in registro.NIVEIS:
-                    return f"Níveis: {', '.join(registro.NIVEIS).lower()}"
-                self.transmissor.setLevel(arg.upper())
-                return f"Mostrando eventos a partir de {arg.upper()}."
             case "encerrar":
                 self.encerrar()
-                return ""
-        return f"Não conheço o comando {nome}. Digite ajuda para ver a lista."
+            case _:
+                return f"Pedido desconhecido: {cmd}"
+        return ""
 
 
 def executar() -> int:
