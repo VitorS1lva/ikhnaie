@@ -10,7 +10,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import claude, config, ipc, navegador
+from . import claude, config, ipc, janela, navegador
 from .card import Card, limpar
 from .claude import ErroClaude
 from .jira import Api, ErroJira, LimiteDeUso, NaoEncontrado
@@ -410,6 +410,7 @@ class Resolucao:
 
 def executar(id_: str, pedir_contexto: bool = False) -> int:
     os.system("")  # liga as cores do terminal
+    janela.identificar()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     try:
         cfg = config.carregar()

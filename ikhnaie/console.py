@@ -14,7 +14,7 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-from . import caminhos, ipc, lancador, telas
+from . import caminhos, ipc, janela, lancador, telas
 
 CORES = {"TRACE": "90", "DEBUG": "90", "INFO": "37", "WARNING": "33", "ERROR": "91",
          "CRITICAL": "97;41"}
@@ -54,16 +54,6 @@ def _aceita_sixel(espera: float = 5.0) -> bool:
     return bool(m) and "4" in m[1].split(";")
 
 
-def _focar_janela() -> None:
-    k, u = ctypes.WinDLL("kernel32"), ctypes.WinDLL("user32")
-    k.GetConsoleWindow.restype = u.GetAncestor.restype = wintypes.HWND
-    # No Windows Terminal a janela do console é fictícia; a dona dela é a real
-    janela = wintypes.HWND(u.GetAncestor(wintypes.HWND(k.GetConsoleWindow()), 3))
-    if u.IsIconic(janela):
-        u.ShowWindow(janela, 9)
-    u.SetForegroundWindow(janela)
-
-
 def _imagens_do_cabecalho() -> list[tuple[int, int, Path]]:
     """(colunas, linhas, arquivo) de cada tamanho, do maior para o menor."""
     achadas = []
@@ -91,6 +81,7 @@ class Console:
 
     def executar(self) -> int:
         _ativar_vt()
+        janela.identificar()
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         # Título e fundo fixos: o cabeçalho é desenhado para este fundo
         sys.stdout.write("\x1b]0;Ikhnaie\x07\x1b]11;rgb:0c/0c/0c\x1b\\\x1b[?25l")
@@ -224,7 +215,7 @@ class Console:
                     case "resposta":
                         self._resposta, self._recusado = msg["texto"], msg.get("erro", False)
                     case "focar":
-                        _focar_janela()
+                        janela.focar()
                     case "fim":
                         fim = "encerrado"
                 self._sujo.set()

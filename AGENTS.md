@@ -49,6 +49,7 @@ Ikhnaie.bat ─> lancador ─┬─> daemon ── monitor ─> card ─> popup
 | `ikhnaie/navegador.py` | Abre links no Chrome ou no navegador padrão |
 | `ikhnaie/bandeja.py` | Ícone e menu da bandeja (Win32 via `ctypes`) |
 | `ikhnaie/console.py` | Cabeçalho, desenho e navegação dos menus |
+| `ikhnaie/janela.py` | Ícone e grupo da janela do terminal na barra de tarefas; foco |
 | `ikhnaie/telas.py` | Conteúdo de cada menu; sem terminal e sem rede |
 | `ikhnaie/ipc.py` | Named pipe autenticado, com mensagens JSON |
 | `ikhnaie/registro.py` | Log da sessão, nível TRACE e ocultação de tokens |
@@ -92,6 +93,7 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Saída forçada do daemon:** em raras ocasiões o `mainloop` do Tk demorou a atender o pedido de encerrar. A causa não foi encontrada. Depois de 5 s o daemon sai à força e registra no log onde estava.
 - **Central de notificações pelo PowerShell:** a API é WinRT, que a biblioteca padrão não alcança. O script é fixo e o conteúdo vai pela entrada padrão. O clique chega por um endereço (`ikhnaie:ID`) porque receber direto exigiria um servidor COM. Como qualquer página pode abrir esse endereço, ele só mostra o popup e nunca age no card.
 - **Atalho criado pelo daemon:** o Windows não permite trocar o ícone de um `.bat`, só o de um atalho. O `Ikhnaie.lnk` guarda caminhos completos, por isso não é versionado e é refeito se o projeto mudar de pasta.
+- **Identidade da janela:** a janela é do Windows Terminal, que mostraria o próprio ícone na barra. `janela.py` define nela o ícone e o `AppUserModelID`, o que o Windows aceita vindo de outro processo. Ela vale para a janela inteira, por isso o Ikhnaie sempre abre uma nova.
 - **Resolver em processo próprio:** a janela do Claude (`ikhnaie resolver ID`) não depende do daemon, que pode ser encerrado no meio. Ela só pede ao daemon que registre no log (`registrar`).
 - **Plano e execução são conversas separadas:** a execução roda em outra pasta, e o Claude Code guarda as conversas por pasta. O plano aprovado vai no pedido.
 
