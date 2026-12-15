@@ -23,8 +23,8 @@ def abrir_console() -> None:
     _abrir_janela("Ikhnaie", "console")
 
 
-def abrir_resolver(id_: str, chave: str) -> None:
-    _abrir_janela(f"Resolver {chave}", "resolver", id_)
+def abrir_resolver(id_: str, chave: str, com_contexto: bool = False) -> None:
+    _abrir_janela(f"Resolver {chave}", "resolver", id_, *(["contexto"] if com_contexto else []))
 
 
 def _abrir_janela(titulo: str, *args: str) -> None:

@@ -82,6 +82,7 @@ Um card gera popup quando:
 |---|---|
 | **Atrelar a mim** | Coloca você como responsável no Jira. Se outra pessoa já tiver pegado o card, nada muda e o popup avisa |
 | **Resolver sem atrelar a mim** | Abre a janela do Claude para o card, sem mudar o responsável. Veja [abaixo](#-resolver-com-o-claude) |
+| **Resolver dando contexto ao Claude** | Igual ao anterior, mas antes você conta o que acha que é |
 | **Não fazer nada** | Fecha o popup. É escolhido sozinho quando o contador de 40 segundos chega a zero, e o card vai para a central de notificações |
 | **Abrir no Jira** | Abre o card no Chrome, mesmo que ele não seja o seu navegador padrão |
 | **Copiar** | Copia as informações do card |
@@ -107,6 +108,10 @@ Usa o [Claude Code](https://claude.com/claude-code) instalado no seu PC, com a s
 
 > [!NOTE]
 > O card e os trechos de código lidos são enviados ao Claude pela sua conta. Ele não roda comandos nessa etapa, então os testes ficam com você ou com a opção **Conversar com o Claude**, que pede permissão antes de cada comando. Arquivos `.env` e chaves não são lidos, e os anexos do card também não.
+
+#### Dando contexto
+
+Escolha **Resolver com o Claude dando contexto** no console, ou **Resolver dando contexto ao Claude** no popup, quando você já tem uma ideia do problema. Antes do plano, a janela pede que você conte o que sabe: escreva ou cole o texto e aperte `Enter` em uma linha vazia. O Claude começa a investigação por aí e diz, no diagnóstico, se o código confirma ou contradiz a sua hipótese.
 
 ### 🗂️ Bandeja
 

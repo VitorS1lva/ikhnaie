@@ -71,6 +71,7 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **O popup não rouba o foco** da janela em uso (`WS_EX_NOACTIVATE`).
 - **A única escrita no Jira é atribuir o card a quem usa**, e só após o clique em "Atrelar a mim". Ela confere o responsável antes e não tira o card de outra pessoa. Qualquer nova escrita precisa de pedido explícito.
 - **O Claude roda restrito** (`--restricted`, sem terminal, internet ou MCP), porque o texto do card é de terceiros. Não acrescente ferramentas sem rever esse risco. O card vai pela entrada padrão, nunca como argumento.
+- **Contexto não é card:** o que quem usa escreve na janela vai fora das marcas `<card>`, porque é confiável. Nunca misture os dois.
 - **Aprovação antes de agir:** o Claude só edita depois do plano aprovado, e push e merge pedem confirmação. Commit, push e merge são feitos pelo Ikhnaie, não pelo Claude.
 - **As pastas de quem usa não são alteradas**, exceto por pull sem conflito em pasta limpa. O trabalho fica em `git worktree`. Nunca force push, e branches protegidas só por PR.
 - **Uso pela assinatura:** chaves de API são retiradas do ambiente do Claude.

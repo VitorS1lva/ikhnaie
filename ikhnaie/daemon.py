@@ -240,14 +240,14 @@ class Daemon:
         self.central.retirar(card)  # pode ter sido atrelado pelo console
         return True, f"{card.chave} atrelado a você."
 
-    def _resolver(self, card: Card) -> str:
+    def _resolver(self, card: Card, com_contexto: bool = False) -> str:
         """Abre a janela do Claude para o card. Devolve o motivo se não for possível."""
         if not card.id:
             return "Este é só um exemplo: não há o que resolver."
         if not os.path.isdir(self.cfg.resolver_pasta):
             return "Preencha RESOLVER_PASTA no .env com a pasta dos repositórios."
         log.info("Resolvendo %s com o Claude", card.chave)
-        lancador.abrir_resolver(card.id, card.chave)
+        lancador.abrir_resolver(card.id, card.chave, com_contexto)
         self.central.retirar(card)
         return ""
 
@@ -335,7 +335,7 @@ class Daemon:
     def _executar_pedido(self, cmd: str, id_: str) -> str:
         """Devolve o texto a mostrar. Vazio = o efeito já aparece na tela."""
         match cmd:
-            case "atrelar" | "abrir" | "resolver":
+            case "atrelar" | "abrir" | "resolver" | "resolver_contexto":
                 # O console só manda o id; o endereço vem do card que o daemon conhece
                 card = self.monitor.card(id_)
                 if not card:
@@ -345,8 +345,8 @@ class Daemon:
                     if not ok:
                         raise PedidoRecusado(f"Não foi possível atrelar: {texto}")
                     return texto
-                if cmd == "resolver":
-                    if motivo := self._resolver(card):
+                if cmd.startswith("resolver"):
+                    if motivo := self._resolver(card, cmd == "resolver_contexto"):
                         raise PedidoRecusado(motivo)
                     return f"{card.chave}: veja a janela que se abriu."
                 navegador.abrir(card.permalink, self.cfg.navegador)

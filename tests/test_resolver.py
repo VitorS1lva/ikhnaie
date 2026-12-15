@@ -113,7 +113,7 @@ class TestRepositorios(ComRepositorio):
 class TestFluxo(ComRepositorio):
     """O fluxo inteiro, com respostas prontas e o Claude simulado."""
 
-    def rodar(self, *respostas, plano=PLANO, mudar=True):
+    def rodar(self, *respostas, plano=PLANO, mudar=True, contexto=False):
         self.pedidos = []
 
         def falso(pedido, pastas, ferramentas, ao_usar, esquema=None, sessao=""):
@@ -128,7 +128,8 @@ class TestFluxo(ComRepositorio):
         with (mock.patch.object(claude, "rodar", falso), mock.patch.object(claude, "conferir_login"),
               mock.patch.object(resolver, "registrar"),
               mock.patch("builtins.input", lambda _: next(respostas)), redirect_stdout(tela)):
-            r = resolver.Resolucao(Config(resolver_pasta=str(self.base)), card, [("Bia", "oi")])
+            r = resolver.Resolucao(Config(resolver_pasta=str(self.base)), card, [("Bia", "oi")],
+                                   contexto)
             try:
                 r.executar()
             finally:
@@ -150,6 +151,22 @@ class TestFluxo(ComRepositorio):
         self.assertEqual(execucao[1], [self.base / "app-A-1-ikhnaie"])
         self.assertEqual(plano[0].count("</card>"), 1)  # o texto do card não fecha a marca
         self.assertIn("Comentário de Bia:\noi", plano[0])
+
+    def test_contexto_entra_no_plano_e_na_execucao(self):
+        # A linha vazia do meio foi colada (há mais teclas na fila); a última conclui
+        with mock.patch.object(resolver.msvcrt, "kbhit", side_effect=[True, False]):
+            self.rodar("é o cache {x}", "", "linha 2", "", "1", "", "", "2", "", "s",
+                       contexto=True)
+        self.assertEqual(self.sobraram, [])
+        for pedido, *_ in self.pedidos:
+            self.assertIn("<contexto>\né o cache {x}\n\nlinha 2\n</contexto>", pedido)
+            self.assertLess(pedido.index("</contexto>"), pedido.index("<card>"))
+
+    def test_contexto_vazio_segue_so_com_o_card(self):
+        with mock.patch.object(resolver.msvcrt, "kbhit", return_value=False), \
+                self.assertRaises(resolver.Cancelado):
+            self.rodar("", "3", contexto=True)
+        self.assertNotIn("<contexto>", self.pedidos[0][0])
 
     def test_cancelar_nao_altera_nada(self):
         with self.assertRaises(resolver.Cancelado):

@@ -94,6 +94,8 @@ def card(estado: dict, id_: str, largura: int, altura: int) -> Tela:
         opcoes.append(Opcao("Atrelar a mim", "pedir:atrelar", id_, cor=VERDE))
     opcoes += [Opcao("Abrir no Jira", "pedir:abrir", id_, cor=AZUL),
                Opcao("Resolver com o Claude", "pedir:resolver", id_, cor=AMARELO),
+               Opcao("Resolver com o Claude dando contexto", "pedir:resolver_contexto", id_,
+                     cor=AMARELO),
                Opcao("Voltar", "voltar")]
 
     campos = [*c["campos"], ("Relator", c["autor"]), ("Criado em", c["quando"])]

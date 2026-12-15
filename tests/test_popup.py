@@ -33,8 +33,8 @@ class TestPopups(unittest.TestCase):
     def atrelar(self, card, ao_terminar):
         self.pedidos.append((card, ao_terminar))
 
-    def resolver(self, card):
-        self.resolvidos.append(card.id)
+    def resolver(self, card, com_contexto):
+        self.resolvidos.append(card.id + (" contexto" * com_contexto))
         return self.motivo
 
     def titulos(self):
@@ -128,6 +128,8 @@ class TestPopups(unittest.TestCase):
     def test_resolver_fecha_o_popup(self):
         clicar(self.acao().janela, "Resolver sem atrelar a mim")
         self.assertEqual((self.resolvidos, self.pedidos, self.titulos()), (["1"], [], []))
+        clicar(self.acao().janela, "Resolver dando contexto")
+        self.assertEqual((self.resolvidos, self.titulos()), (["1", "1 contexto"], []))
 
     def test_resolver_indisponivel_mostra_o_motivo(self):
         self.motivo = "Preencha RESOLVER_PASTA"

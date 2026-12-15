@@ -40,14 +40,14 @@ class Popups:
     """Janelas dos cards.
 
     `atrelar(card, ao_terminar)` não pode bloquear e deve responder na thread principal.
-    `resolver(card)` abre a janela do Claude e devolve o motivo se não conseguir.
+    `resolver(card, com_contexto)` abre a janela do Claude e devolve o motivo se não conseguir.
     `ao_expirar(card)` é chamado quando o tempo acaba sem nenhuma ação, e `ao_agir(card)`
     na primeira ação que não passa por `atrelar` ou `resolver`. Nenhum dos dois pode bloquear.
     """
 
     def __init__(self, raiz: tk.Tk, cfg: Config,
                  atrelar: Callable[[Card, AoTerminar], None],
-                 resolver: Callable[[Card], str], ao_expirar: Callable[[Card], None],
+                 resolver: Callable[[Card, bool], str], ao_expirar: Callable[[Card], None],
                  ao_agir: Callable[[Card], None]) -> None:
         self.raiz, self.cfg = raiz, cfg
         self.ao_expirar, self.ao_agir = ao_expirar, ao_agir
@@ -235,12 +235,16 @@ class Popup:
         if erro:
             self._rotulo(self._acoes, erro, 9, DOURADO, wraplength=interno).pack(
                 fill="x", pady=(0, self.dono.px(6)))
+        linha, outra = tk.Frame(self._acoes, bg=FUNDO), tk.Frame(self._acoes, bg=FUNDO)
+        linha.pack(fill="x")
+        outra.pack(fill="x", pady=(self.dono.px(8), 0))
         if not self.card.meu:
-            self._botao(self._acoes, "Atrelar a mim", self._atrelar)
-            self._botao(self._acoes, "Resolver sem atrelar a mim", self._resolver)
+            self._botao(linha, "Atrelar a mim", self._atrelar)
+            self._botao(linha, "Resolver sem atrelar a mim", self._resolver)
         else:
-            self._botao(self._acoes, "Resolver", self._resolver)
-        self._contador = self._botao(self._acoes, "", lambda: self._nada("escolha do usuário"))
+            self._botao(linha, "Resolver", self._resolver)
+        self._botao(outra, "Resolver dando contexto ao Claude", lambda: self._resolver(True))
+        self._contador = self._botao(linha, "", lambda: self._nada("escolha do usuário"))
         self._pintar_contador(self.dono.cfg.popup_segundos)
 
     def _pintar_contador(self, restam: int) -> None:
@@ -283,8 +287,8 @@ class Popup:
         log.info("%s: nada a fazer (%s)", self.card.chave or self.card.titulo, motivo)
         self.fechar()
 
-    def _resolver(self) -> None:
-        if motivo := self.dono.resolver(self.card):
+    def _resolver(self, com_contexto: bool = False) -> None:
+        if motivo := self.dono.resolver(self.card, com_contexto):
             self._mensagem(motivo)
         else:
             self.fechar()
