@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ikhnaie import caminhos, registro
-from ikhnaie.config import Board, Config, ErroConfig, carregar
+from ikhnaie.config import Board, Config, ErroConfig, Vigia, carregar
 
 
 class TestConfig(unittest.TestCase):
@@ -43,6 +43,22 @@ POPUP_SOM=não
                       "LOG_NIVEL=x", "BOARD_1_NOME=Suporte", "linha solta"):
             with self.subTest(texto), self.assertRaises(ErroConfig):
                 self.ler(texto)
+
+    def test_vigia_percebe_gravacao_completa(self):
+        with tempfile.TemporaryDirectory() as p:
+            arq = Path(p) / ".env"
+            arq.write_text("a")
+            v = Vigia(arq)
+            self.assertFalse(v.mudou())
+            arq.write_text("ab")
+            self.assertFalse(v.mudou())  # pode estar no meio da gravação
+            arq.write_text("abc")
+            self.assertFalse(v.mudou())
+            self.assertTrue(v.mudou())
+            v.marcar()
+            self.assertFalse(v.mudou())
+            arq.unlink()
+            self.assertFalse(v.mudou() or v.mudou())
 
     def test_token_nao_aparece(self):
         self.assertNotIn("ATATT3x", repr(Config(token="ATATT3x")))

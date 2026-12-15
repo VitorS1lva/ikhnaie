@@ -53,7 +53,7 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 2. Crie um token em [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens): clique em **Create API token** (a opção sem escopos) e copie o token.
 3. Dê dois cliques em **`Ikhnaie.bat`**. Na primeira vez, ele cria o arquivo `.env`.
 4. No menu, escolha **Opções > Abrir configuração** e preencha `JIRA_SITE`, `JIRA_EMAIL` e `JIRA_TOKEN`.
-5. Salve e escolha **Opções > Aplicar configuração**. Deve aparecer `Conectado ao Jira como` e o seu nome.
+5. Salve. Em alguns segundos deve aparecer `Conectado ao Jira como` e o seu nome.
 
 > [!TIP]
 > O token fica só no `.env`, que **não vai para o git**, e nunca é gravado nos logs. Ele dá o mesmo acesso que você tem no Jira e tem validade: quando expirar, o Ikhnaie avisa com um popup e basta criar outro.
@@ -119,7 +119,7 @@ O daemon consulta os boards a cada 30 segundos e compara com a consulta anterior
 
 ## ⚙️ Configuração
 
-Tudo fica no `.env`, criado a partir do [`.env.example`](.env.example). Depois de editar, escolha **Opções > Aplicar configuração**.
+Tudo fica no `.env`, criado a partir do [`.env.example`](.env.example). As mudanças são aplicadas sozinhas ao salvar. Se houver um erro no arquivo, um popup avisa e a configuração anterior continua valendo.
 
 <details>
 <summary><b>Acesso ao Jira</b></summary>
@@ -186,7 +186,7 @@ Em `TRACE`, o conteúdo completo dos cards novos vai para o arquivo. Se os cards
 
 | Sintoma | O que fazer |
 |---|---|
-| `e-mail ou token do Jira inválido ou expirado` | Confira o e-mail, crie outro token e aplique a configuração |
+| `e-mail ou token do Jira inválido ou expirado` | Confira o e-mail, crie outro token e salve o `.env` |
 | `site do Jira não encontrado` | Confira o `JIRA_SITE` |
 | Um board, coluna ou pessoa não foi encontrado | Use no `.env` o mesmo nome que aparece no Jira |
 | O Ikhnaie não inicia | Veja o arquivo mais recente em `logs/` |

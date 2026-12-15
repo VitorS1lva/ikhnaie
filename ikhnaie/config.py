@@ -70,6 +70,30 @@ def _lista(texto: str) -> tuple[str, ...]:
     return tuple(p.strip() for p in texto.split(",") if p.strip())
 
 
+class Vigia:
+    """Percebe quando o arquivo é salvo. Chame `mudou` de tempos em tempos."""
+
+    def __init__(self, arquivo: Path = caminhos.CONFIG) -> None:
+        self._arquivo = arquivo
+        self.marcar()
+
+    def _versao(self) -> tuple[int, int] | None:
+        try:
+            s = self._arquivo.stat()
+            return s.st_mtime_ns, s.st_size
+        except OSError:
+            return None
+
+    def marcar(self) -> None:
+        """Considera lida a versão atual. Chame antes de ler, para não perder uma gravação."""
+        self._lida = self._anterior = self._versao()
+
+    def mudou(self) -> bool:
+        # Só vale com a mesma versão duas vezes seguidas: o editor pode estar no meio da gravação
+        anterior, self._anterior = self._anterior, self._versao()
+        return self._anterior not in (None, self._lida) and self._anterior == anterior
+
+
 def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
     if not arquivo.exists():
         shutil.copyfile(caminhos.CONFIG_EXEMPLO, arquivo)

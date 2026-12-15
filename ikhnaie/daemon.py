@@ -23,7 +23,7 @@ from typing import Callable
 from . import VERSAO, caminhos, ipc, lancador, registro
 from .bandeja import Bandeja, Itens
 from .card import Card, url_segura
-from .config import Config, ErroConfig, carregar
+from .config import Config, ErroConfig, Vigia, carregar
 from .jira import ErroJira, LimiteDeUso
 from .monitor import Monitor
 from .popup import Popups
@@ -64,6 +64,7 @@ class Daemon:
         self._ultima_volta = time.monotonic()
         self._console_pedido = float("-inf")
 
+        self._vigia = Vigia()
         try:
             self.cfg = carregar()
         except (ErroConfig, OSError) as e:
@@ -86,6 +87,7 @@ class Daemon:
         self.bandeja.start()
         self.monitor.start()
         self._girar_fila()
+        self._vigiar_config()
         self.raiz.mainloop()
         # O mainloop só termina por encerrar()
         self.bandeja.encerrar()
@@ -160,8 +162,7 @@ class Daemon:
     def _falhou(self, texto: str) -> None:
         card = Card("O monitoramento do Jira parou",
                     f"Motivo: {texto}.\n\nO Ikhnaie continua tentando. Se for algo na "
-                    "configuração, corrija o .env e escolha Opções > Aplicar configuração no "
-                    "console.")
+                    "configuração, corrija o .env e salve.")
         self.na_principal(lambda: self.popups.mostrar(card))
 
     # --- ações da bandeja e do console ---
@@ -235,12 +236,23 @@ class Daemon:
     def _aplicar_nivel(self) -> None:
         logging.getLogger("ikhnaie").setLevel(self.cfg.nivel_log)
 
-    def _recarregar(self) -> str:
+    def _vigiar_config(self) -> None:
+        if self._vigia.mudou():
+            self._recarregar(automatico=True)
+        self.raiz.after(1000, self._vigiar_config)
+
+    def _recarregar(self, automatico: bool = False) -> str:
+        self._vigia.marcar()
         try:
             cfg = carregar()
         except (ErroConfig, OSError) as e:
             log.warning("Configuração recusada: %s", e)
+            if automatico:  # ninguém pediu, então o console pode nem estar aberto
+                self._avisar(Card("O .env tem um erro", f"{e}.\n\nO Ikhnaie continua com a "
+                                  "configuração anterior. Corrija e salve de novo."))
             return f"Nada mudou. {e}"
+        if automatico and cfg == self.cfg:
+            return ""  # só comentários ou espaços: não há por que reconectar
         self.cfg = self.popups.cfg = cfg
         self._aplicar_nivel()
         self.monitor.configurar(cfg)
@@ -294,7 +306,7 @@ class Daemon:
                 return "Popup de exemplo enviado."
             case "config":
                 self._abrir_config()
-                return "Depois de salvar o arquivo, escolha Aplicar configuração."
+                return "As mudanças são aplicadas quando você salvar o arquivo."
             case "recarregar":
                 return self._recarregar()
             case "logs":

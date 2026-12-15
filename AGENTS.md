@@ -15,7 +15,7 @@ py -3 -m unittest              # testes (abre popups por um instante)
 py -3 tools/gerar_assets.py    # refazer as imagens (requer Pillow)
 ```
 
-O daemon em execução não percebe mudanças no código: encerre e abra de novo.
+O daemon em execução percebe mudanças no `.env` (`config.Vigia`), mas não no código: encerre e abra de novo.
 
 ## Arquitetura
 
