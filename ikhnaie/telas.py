@@ -9,7 +9,8 @@ from dataclasses import dataclass, field
 
 VERDE, AZUL, AMARELO, CINZA, CLARO, VERMELHO = "92", "96", "93", "90", "97", "91"
 
-PEDEM_ENTER = ("pedir:atrelar", "pedir:encerrar")  # pelo número, só ficam selecionadas
+# Escolhidas pelo número, só ficam selecionadas
+PEDEM_ENTER = ("pedir:atrelar", "pedir:resolver", "pedir:encerrar")
 
 
 @dataclass(frozen=True)
@@ -91,7 +92,9 @@ def card(estado: dict, id_: str, largura: int, altura: int) -> Tela:
     opcoes = []
     if not c["meu"]:
         opcoes.append(Opcao("Atrelar a mim", "pedir:atrelar", id_, cor=VERDE))
-    opcoes += [Opcao("Abrir no Jira", "pedir:abrir", id_, cor=AZUL), Opcao("Voltar", "voltar")]
+    opcoes += [Opcao("Abrir no Jira", "pedir:abrir", id_, cor=AZUL),
+               Opcao("Resolver com o Claude", "pedir:resolver", id_, cor=AMARELO),
+               Opcao("Voltar", "voltar")]
 
     campos = [*c["campos"], ("Relator", c["autor"]), ("Criado em", c["quando"])]
     linhas = [(t, CLARO) for t in textwrap.wrap(

@@ -22,7 +22,7 @@ from typing import Callable
 
 from . import VERSAO, caminhos, ipc, lancador, navegador, registro
 from .bandeja import Bandeja, Itens
-from .card import Card
+from .card import Card, limpar
 from .config import Config, ErroConfig, Vigia, carregar
 from .jira import ErroJira, LimiteDeUso
 from .monitor import Monitor
@@ -77,7 +77,7 @@ class Daemon:
         self.raiz.withdraw()
         self.raiz.report_callback_exception = lambda t, v, tb: log.error(
             "Falha na interface", exc_info=(t, v, tb))
-        self.popups = Popups(self.raiz, self.cfg, self._atrelar_no_popup)
+        self.popups = Popups(self.raiz, self.cfg, self._atrelar_no_popup, self._resolver)
         self.bandeja = Bandeja(self._menu, self._abrir_console)
         self.monitor: Monitor | None = None  # o Monitor já chama _publicar ao ser criado
         self.monitor = Monitor(self.cfg, self._avisar, self._mudou, self._publicar, self._falhou)
@@ -221,6 +221,16 @@ class Daemon:
         log.info("%s atrelado a você", card.chave)
         return True, f"{card.chave} atrelado a você."
 
+    def _resolver(self, card: Card) -> str:
+        """Abre a janela do Claude para o card. Devolve o motivo se não for possível."""
+        if not card.id:
+            return "Este é só um exemplo: não há o que resolver."
+        if not os.path.isdir(self.cfg.resolver_pasta):
+            return "Preencha RESOLVER_PASTA no .env com a pasta dos repositórios."
+        log.info("Resolvendo %s com o Claude", card.chave)
+        lancador.abrir_resolver(card.id, card.chave)
+        return ""
+
     def _atrelar_no_popup(self, card: Card, ao_terminar: Callable[[bool, str], None]) -> None:
         def trabalho():
             resultado = self._atrelar(card)
@@ -281,6 +291,9 @@ class Daemon:
         if cmd == "erro":
             log.error("Erro no console:\n%s", msg.get("texto"))
             return
+        if cmd == "registrar":  # a janela do Claude não tem log próprio
+            log.info("%s", limpar(msg.get("texto")).replace("\n", " ")[:500])
+            return
         log.debug("Pedido do console: %s", msg)
         if texto := self._executar_pedido(str(cmd), str(msg.get("id", ""))):
             cliente.enviar({"tipo": "resposta", "texto": texto})
@@ -288,7 +301,7 @@ class Daemon:
     def _executar_pedido(self, cmd: str, id_: str) -> str:
         """Devolve o texto a mostrar. Vazio = o efeito já aparece na tela."""
         match cmd:
-            case "atrelar" | "abrir":
+            case "atrelar" | "abrir" | "resolver":
                 # O console só manda o id; o endereço vem do card que o daemon conhece
                 card = self.monitor.card(id_)
                 if not card:
@@ -296,6 +309,8 @@ class Daemon:
                 if cmd == "atrelar":
                     ok, texto = self._atrelar(card)
                     return texto if ok else f"Não foi possível atrelar: {texto}"
+                if cmd == "resolver":
+                    return self._resolver(card) or f"{card.chave}: veja a janela que se abriu."
                 navegador.abrir(card.permalink, self.cfg.navegador)
                 return f"{card.chave} aberto no navegador."
             case "pausar" | "retomar":

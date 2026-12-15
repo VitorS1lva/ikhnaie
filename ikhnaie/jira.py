@@ -9,7 +9,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
-from .card import limpar
+from .card import Card, do_jira, limpar, texto_adf
 from .config import Board, Config
 
 CAMPOS = ("summary,description,status,priority,issuetype,assignee,reporter,project,"
@@ -55,6 +55,7 @@ def igual(a: str, b: str) -> bool:
 
 class Api:
     def __init__(self, cfg: Config) -> None:
+        self._site = cfg.site
         self._base = f"https://{cfg.site}/rest/"
         credencial = base64.b64encode(f"{cfg.email}:{cfg.token}".encode()).decode()
         self._cabecalhos = {"Authorization": f"Basic {credencial}", "Accept": "application/json",
@@ -155,6 +156,17 @@ class Api:
             if not r.get("nextPageToken"):
                 return issues
             params["nextPageToken"] = r["nextPageToken"]
+
+    def detalhes(self, id_: str) -> tuple[Card, list[tuple[str, str]]]:
+        """O card e seus comentários, como (autor, texto), do mais antigo ao mais novo."""
+        try:
+            r = self._pedir("GET", f"api/3/issue/{int(id_)}", fields=CAMPOS + ",comment")
+        except NaoEncontrado:
+            raise ErroJira("o card não existe mais ou você não tem acesso a ele") from None
+        comentarios = (r["fields"].get("comment") or {}).get("comments") or []
+        return do_jira(r, self._site), [
+            (limpar((c.get("author") or {}).get("displayName")), texto_adf(c.get("body")))
+            for c in comentarios]
 
     # --- escrita ---
 

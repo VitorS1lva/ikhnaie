@@ -17,6 +17,7 @@
 [Instalação](#-instalação) •
 [Como usar](#-como-usar) •
 [Popups](#-popups) •
+[Resolver](#-resolver-com-o-claude) •
 [Configuração](#%EF%B8%8F-configuração) •
 [Arquivos](#-arquivos)
 
@@ -36,6 +37,7 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 |---|---|
 | 🔔 **Avisa na hora** | Um popup mostra o card novo com coluna, prioridade, responsável e descrição, sem roubar o foco da janela em uso |
 | 🙋 **Pega o card no popup** | Um clique em **Atrelar a mim** coloca você como responsável no Jira |
+| 🤖 **Resolve com o Claude** | O Claude lê o card e os seus repositórios, propõe um plano e, se você aprovar, faz a mudança em uma branch nova |
 | ⏰ **Lembra de novo** | Se o card continuar sem você pegar, o aviso se repete a cada 30 minutos |
 | 📋 **Boards no console** | Um menu lista os cards de cada board: os seus, os sem responsável e os de quem você escolher |
 | 🏛️ **Discreto** | Fica na bandeja do Windows. O console pode ser fechado sem interromper nada |
@@ -60,11 +62,11 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 
 ## 🎯 Como usar
 
-Abra o **`Ikhnaie.bat`** e escolha o board. Aparecem os cards das colunas monitoradas que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Ao abrir um card, você vê os detalhes e pode atrelá-lo a você ou abri-lo no Jira.
+Abra o **`Ikhnaie.bat`** e escolha o board. Aparecem os cards das colunas monitoradas que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Ao abrir um card, você vê os detalhes e pode atrelá-lo a você, abri-lo no Jira ou resolvê-lo com o Claude.
 
 | Tecla | O que faz |
 |---|---|
-| `1` a `9` | Abre a opção com esse número. **Atrelar a mim** e **Encerrar** ainda pedem `Enter` |
+| `1` a `9` | Abre a opção com esse número. **Atrelar a mim**, **Resolver** e **Encerrar** ainda pedem `Enter` |
 | `↑` `↓` | Escolhe uma opção |
 | `Enter` | Confirma a opção escolhida |
 | `Esc` | Volta para a tela anterior |
@@ -79,13 +81,30 @@ Um card gera popup quando:
 | Botão | O que faz |
 |---|---|
 | **Atrelar a mim** | Coloca você como responsável no Jira. Se outra pessoa já tiver pegado o card, nada muda e o popup avisa |
-| **Resolver sem atrelar a mim** | Ainda não faz nada: a ação será definida |
+| **Resolver sem atrelar a mim** | Abre a janela do Claude para o card, sem mudar o responsável. Veja [abaixo](#-resolver-com-o-claude) |
 | **Não fazer nada** | Fecha o popup. É escolhido sozinho quando o contador de 40 segundos chega a zero |
 | **Abrir no Jira** | Abre o card no Chrome, mesmo que ele não seja o seu navegador padrão |
 | **Copiar** | Copia as informações do card |
 
 > [!NOTE]
 > Na primeira execução, os cards que já estavam nos boards não geram popup na hora, só o lembrete. Os que chegarem com o Ikhnaie desligado ou pausado aparecem quando ele voltar, se ainda estiverem lá. Comentários e edições não geram popup.
+
+### 🤖 Resolver com o Claude
+
+Usa o [Claude Code](https://claude.com/claude-code) instalado no seu PC, com a sua assinatura. Para ligar, entre na sua conta com `claude auth login` e preencha `RESOLVER_PASTA` no `.env` com a pasta onde estão os repositórios.
+
+1. **Atualização:** busca as novidades de cada repositório e faz pull nos que estão limpos. Os que têm alterações suas ficam como estão.
+2. **Plano:** o Claude lê o card, os comentários e o código, sem alterar nada, e mostra diagnóstico, passos, riscos e dúvidas.
+3. **Sua decisão:** aprove, peça ajustes ou cancele.
+4. **Branches:** para cada repositório que muda, você escolhe a branch de base e a branch nova do push.
+5. **Execução:** o Claude altera uma cópia separada, criada ao lado do repositório (`<repositório>-<card>-ikhnaie`).
+6. **Revisão:** veja as alterações e escolha entre push, push com merge em outra branch, continuar a conversa com o Claude, guardar ou descartar.
+
+> [!IMPORTANT]
+> Nada vai para o GitHub sem você confirmar. `main`, `master`, `stg`, `dev` e a branch padrão do repositório nunca recebem push direto: nesses casos, o Ikhnaie abre a página do PR.
+
+> [!NOTE]
+> O card e os trechos de código lidos são enviados ao Claude pela sua conta. Ele não roda comandos nessa etapa, então os testes ficam com você ou com a opção **Conversar com o Claude**, que pede permissão antes de cada comando. Arquivos `.env` e chaves não são lidos, e os anexos do card também não.
 
 ### 🗂️ Bandeja
 
@@ -162,6 +181,15 @@ Para mais boards, continue a numeração: `BOARD_3_NOME`, `BOARD_3_COLUNAS`...
 </details>
 
 <details>
+<summary><b>Resolver com o Claude</b></summary>
+
+| Chave | Descrição |
+|---|---|
+| `RESOLVER_PASTA` | Pasta onde estão os repositórios, como `C:\Projetos`. Vazio desliga o botão |
+
+</details>
+
+<details>
 <summary><b>Links</b></summary>
 
 | Chave | Descrição |
@@ -199,6 +227,7 @@ Em `TRACE`, o conteúdo completo dos cards novos vai para o arquivo. Se os cards
 | `e-mail ou token do Jira inválido ou expirado` | Confira o e-mail, crie outro token e salve o `.env` |
 | `site do Jira não encontrado` | Confira o `JIRA_SITE` |
 | Um board, coluna ou pessoa não foi encontrado | Use no `.env` o mesmo nome que aparece no Jira |
+| `você não está logado no Claude Code` | Rode `claude auth login` em um terminal |
 | O Ikhnaie não inicia | Veja o arquivo mais recente em `logs/` |
 
 ## 📌 Observações

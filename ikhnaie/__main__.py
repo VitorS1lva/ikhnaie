@@ -4,6 +4,7 @@
     python -m ikhnaie encerrar   encerra o daemon
     python -m ikhnaie daemon     (interno) processo em segundo plano
     python -m ikhnaie console    (interno) janela de console
+    python -m ikhnaie resolver ID  (interno) janela que resolve um card com o Claude
 """
 import sys
 import traceback
@@ -31,6 +32,9 @@ def main() -> int:
         return daemon.executar()
     if acao == "console":
         return _console()
+    if acao == "resolver" and len(sys.argv) == 3 and sys.argv[2].isdecimal():
+        from . import resolver
+        return resolver.executar(sys.argv[2])
     from . import lancador
     if acao == "iniciar":
         return lancador.iniciar()

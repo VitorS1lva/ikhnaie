@@ -15,7 +15,7 @@ from .config import Config
 log = registro.obter("popup")
 
 FUNDO, BORDA, TEXTO, SUAVE = "#161514", "#3A3733", "#F2EEE4", "#A8A297"
-BOTAO, BOTAO_ATIVO, APAGADO = "#2A2825", "#3A3733", "#6E6961"
+BOTAO, BOTAO_ATIVO = "#2A2825", "#3A3733"
 DOURADO = "#BEA678"
 LARGURA, MARGEM, LINHAS_MAX, LINKS_MAX = 460, 12, 10, 3
 
@@ -37,11 +37,17 @@ def _area_util() -> wintypes.RECT:
 
 
 class Popups:
-    """`atrelar(card, ao_terminar)` não pode bloquear e deve responder na thread principal."""
+    """Janelas dos cards.
+
+    `atrelar(card, ao_terminar)` não pode bloquear e deve responder na thread principal.
+    `resolver(card)` abre a janela do Claude e devolve o motivo se não conseguir.
+    """
 
     def __init__(self, raiz: tk.Tk, cfg: Config,
-                 atrelar: Callable[[Card, AoTerminar], None]) -> None:
-        self.raiz, self.cfg, self.atrelar = raiz, cfg, atrelar
+                 atrelar: Callable[[Card, AoTerminar], None],
+                 resolver: Callable[[Card], str]) -> None:
+        self.raiz, self.cfg = raiz, cfg
+        self.atrelar, self.resolver = atrelar, resolver
         self.escala = raiz.winfo_fpixels("1i") / 96
         self._abertos: list[Popup] = []
         self._fila: deque[Card] = deque()
@@ -227,9 +233,9 @@ class Popup:
                 fill="x", pady=(0, self.dono.px(6)))
         if not self.card.meu:
             self._botao(self._acoes, "Atrelar a mim", self._atrelar)
-            self._botao(self._acoes, "Resolver sem atrelar a mim", self._resolver, APAGADO)
+            self._botao(self._acoes, "Resolver sem atrelar a mim", self._resolver)
         else:
-            self._botao(self._acoes, "Resolver", self._resolver, APAGADO)
+            self._botao(self._acoes, "Resolver", self._resolver)
         self._contador = self._botao(self._acoes, "", lambda: self._nada("escolha do usuário"))
         self._pintar_contador(self.dono.cfg.popup_segundos)
 
@@ -258,8 +264,10 @@ class Popup:
         self.fechar()
 
     def _resolver(self) -> None:
-        # Ainda sem efeito: falta definir o que "resolver" faz no Jira
-        self._mensagem("Resolver ainda não foi configurado. Nada mudou no card.")
+        if motivo := self.dono.resolver(self.card):
+            self._mensagem(motivo)
+        else:
+            self.fechar()
 
     def _atrelar(self) -> None:
         self._parar_relogio()

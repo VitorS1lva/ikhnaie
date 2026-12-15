@@ -31,9 +31,9 @@ class TestTelas(unittest.TestCase):
 
     def test_card(self):
         self.assertEqual([o.texto for o in telas.card(ESTADO, "1", 80, 20).opcoes],
-                         ["Atrelar a mim", "Abrir no Jira", "Voltar"])
+                         ["Atrelar a mim", "Abrir no Jira", "Resolver com o Claude", "Voltar"])
         self.assertEqual([o.texto for o in telas.card(ESTADO, "2", 80, 20).opcoes],
-                         ["Abrir no Jira", "Voltar"])
+                         ["Abrir no Jira", "Resolver com o Claude", "Voltar"])
         self.assertIn("saiu", telas.card(ESTADO, "99", 80, 20).titulo)
 
     def test_descricao_longa_cabe_na_altura(self):
@@ -74,7 +74,7 @@ class TestTeclado(unittest.TestCase):
         self.teclar("12")
         self.assertEqual(self.tela(), ["menu", "board", "card"])
         self.assertEqual(self.c._pilha[-1][1], "1")
-        self.teclar("3")  # Voltar
+        self.teclar("4")  # Voltar
         self.assertEqual(self.tela(), ["menu", "board"])
         self.assertFalse(self.teclar("\x1b4"))  # Sair
 

@@ -24,11 +24,16 @@ class TestPopups(unittest.TestCase):
         self.raiz.withdraw()
         self.addCleanup(self.raiz.destroy)
         self.addCleanup(lambda: self.p.fechar_todos())
-        self.pedidos = []
-        self.p = popup.Popups(self.raiz, Config(som=False, popup_maximo=2), self.atrelar)
+        self.pedidos, self.resolvidos, self.motivo = [], [], ""
+        self.p = popup.Popups(self.raiz, Config(som=False, popup_maximo=2), self.atrelar,
+                              self.resolver)
 
     def atrelar(self, card, ao_terminar):
         self.pedidos.append((card, ao_terminar))
+
+    def resolver(self, card):
+        self.resolvidos.append(card.id)
+        return self.motivo
 
     def titulos(self):
         return [a.card.titulo for a in self.p._abertos]
@@ -104,12 +109,15 @@ class TestPopups(unittest.TestCase):
         p.fechar()
         self.pedidos[0][1](True, "ok")
 
-    def test_resolver_ainda_nao_faz_nada(self):
+    def test_resolver_fecha_o_popup(self):
+        clicar(self.acao().janela, "Resolver sem atrelar a mim")
+        self.assertEqual((self.resolvidos, self.pedidos, self.titulos()), (["1"], [], []))
+
+    def test_resolver_indisponivel_mostra_o_motivo(self):
+        self.motivo = "Preencha RESOLVER_PASTA"
         p = self.acao()
         clicar(p.janela, "Resolver sem atrelar a mim")
-        clicar(p.janela, "Resolver sem atrelar a mim")
-        self.assertTrue(clicar(p.janela, "Resolver ainda não foi configurado"))
-        self.assertEqual(self.pedidos, [])
+        self.assertTrue(clicar(p.janela, "Preencha RESOLVER_PASTA"))
         self.assertTrue(clicar(p.janela, "40 s"))  # os outros botões continuam lá
         self.assertEqual(self.titulos(), [])
 

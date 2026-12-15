@@ -32,6 +32,7 @@ class Config:
     popup_maximo: int = 3
     som: bool = True
     navegador: str = "chrome"
+    resolver_pasta: str = ""
     nivel_log: str = "TRACE"
 
     def __repr__(self) -> str:  # o token nunca aparece em logs ou tracebacks
@@ -39,7 +40,8 @@ class Config:
                 f"token={'definido' if self.token else 'vazio'}, boards={self.boards}, "
                 f"outros={self.outros}, intervalo={self.intervalo}, lembrete={self.lembrete}, "
                 f"popup_segundos={self.popup_segundos}, popup_maximo={self.popup_maximo}, "
-                f"som={self.som}, navegador={self.navegador}, nivel_log={self.nivel_log})")
+                f"som={self.som}, navegador={self.navegador}, "
+                f"resolver_pasta={self.resolver_pasta!r}, nivel_log={self.nivel_log})")
 
     @property
     def pendencias(self) -> list[str]:
@@ -145,4 +147,5 @@ def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
         popup_segundos=numero("POPUP_SEGUNDOS", 40, 5, 3600),
         popup_maximo=numero("POPUP_MAXIMO", 3, 1, 6),
         som=som in ("sim", "true", "1"), navegador=navegador, nivel_log=nivel,
+        resolver_pasta=env.get("RESOLVER_PASTA", ""),
     )

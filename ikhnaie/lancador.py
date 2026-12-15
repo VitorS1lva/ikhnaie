@@ -19,10 +19,18 @@ def _python(com_janela: bool) -> str:
 
 
 def abrir_console() -> None:
-    """Abre uma janela nova de console, de preferência no Windows Terminal."""
-    comando = [_python(com_janela=True), "-m", "ikhnaie", "console"]
+    _abrir_janela("Ikhnaie", "console")
+
+
+def abrir_resolver(id_: str, chave: str) -> None:
+    _abrir_janela(f"Resolver {chave}", "resolver", id_)
+
+
+def _abrir_janela(titulo: str, *args: str) -> None:
+    """Abre uma janela nova, de preferência no Windows Terminal."""
+    comando = [_python(com_janela=True), "-m", "ikhnaie", *args]
     if wt := shutil.which("wt.exe"):
-        subprocess.Popen([wt, "-w", "new", "--size", "116,42", "nt", "--title", "Ikhnaie",
+        subprocess.Popen([wt, "-w", "new", "--size", "116,42", "nt", "--title", titulo,
                           "--suppressApplicationTitle", "-d", str(caminhos.RAIZ), *comando])
     else:
         subprocess.Popen(comando, cwd=caminhos.RAIZ, creationflags=CREATE_NEW_CONSOLE)

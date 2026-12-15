@@ -111,6 +111,17 @@ class TestApi(unittest.TestCase):
             if codigo == 400:
                 self.assertIn("campo X não existe", str(e.exception))
 
+    def test_detalhes_traz_os_comentarios(self):
+        def adf(t):
+            return {"type": "doc", "content": [{"type": "paragraph", "content": [
+                {"type": "text", "text": t}]}]}
+        Servidor.respostas = {"7": (200, {}, {"id": "7", "key": "A-7", "fields": {
+            "summary": "s", "created": "2026-12-15T10:00:00.000-0300", "description": adf("texto"),
+            "comment": {"comments": [{"author": {"displayName": "Bia"}, "body": adf("oi")}]}}})}
+        card, comentarios = self.api.detalhes("7")
+        self.assertEqual((card.chave, card.texto, comentarios), ("A-7", "texto", [("Bia", "oi")]))
+        self.assertIn("comment", Servidor.pedidos[0][2]["fields"])
+
     def test_token_nao_segue_redirecionamento(self):
         Servidor.respostas = {"myself": (302, {"Location": self.url + "outro"}, {}),
                               "outro": (200, {}, {})}

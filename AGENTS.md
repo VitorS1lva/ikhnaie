@@ -4,7 +4,7 @@ Guia para quem altera o código do Ikhnaie, seja pessoa ou agente. O uso do prog
 
 ## O que é
 
-Daemon para Windows que ajuda a resolver problemas. Hoje ele monitora boards do Jira, mostra cada card novo em um popup e permite atrelá-lo a quem usa. O monitoramento do Jira é a primeira função, não a única: novas fontes e ações virão.
+Daemon para Windows que ajuda a resolver problemas. Hoje ele monitora boards do Jira, mostra cada card novo em um popup e permite atrelá-lo a quem usa ou resolvê-lo com o Claude Code. O monitoramento do Jira é a primeira função, não a única: novas fontes e ações virão.
 
 ## Comandos
 
@@ -19,7 +19,7 @@ O daemon em execução percebe mudanças no `.env` (`config.Vigia`), mas não no
 
 ## Arquitetura
 
-São dois processos:
+São dois processos, mais um por card em resolução:
 
 - **Daemon** (`pythonw`, sem janela): bandeja, Jira, popups e logs. Existe um por pasta do projeto.
 - **Console** (`python` no Windows Terminal): mostra eventos e envia comandos. Pode ser fechado sem afetar o daemon.
@@ -40,6 +40,9 @@ Ikhnaie.bat ─> lancador ─┬─> daemon ── monitor ─> card ─> popup
 | `ikhnaie/monitor.py` | Ciclo de consulta, cards novos, lembretes e estado salvo |
 | `ikhnaie/card.py` | `Card` e conversão do Jira (inclusive ADF) para ele; sem rede e sem interface |
 | `ikhnaie/popup.py` | Janelas dos cards, ações, contador, pilha e fila |
+| `ikhnaie/resolver.py` | Janela que resolve um card: plano, aprovação, execução e envio |
+| `ikhnaie/claude.py` | Chama o Claude Code restrito e lê as respostas |
+| `ikhnaie/repositorios.py` | Git: atualização, cópias de trabalho, push, merge e PR |
 | `ikhnaie/navegador.py` | Abre links no Chrome ou no navegador padrão |
 | `ikhnaie/bandeja.py` | Ícone e menu da bandeja (Win32 via `ctypes`) |
 | `ikhnaie/console.py` | Cabeçalho, desenho e navegação dos menus |
@@ -65,6 +68,10 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Nenhum card se perde em silêncio.** O estado só avança depois que o card é entregue, e um card que não pôde ser interpretado ainda gera popup.
 - **O popup não rouba o foco** da janela em uso (`WS_EX_NOACTIVATE`).
 - **A única escrita no Jira é atribuir o card a quem usa**, e só após o clique em "Atrelar a mim". Ela confere o responsável antes e não tira o card de outra pessoa. Qualquer nova escrita precisa de pedido explícito.
+- **O Claude roda restrito** (`--restricted`, sem terminal, internet ou MCP), porque o texto do card é de terceiros. Não acrescente ferramentas sem rever esse risco. O card vai pela entrada padrão, nunca como argumento.
+- **Aprovação antes de agir:** o Claude só edita depois do plano aprovado, e push e merge pedem confirmação. Commit, push e merge são feitos pelo Ikhnaie, não pelo Claude.
+- **As pastas de quem usa não são alteradas**, exceto por pull sem conflito em pasta limpa. O trabalho fica em `git worktree`. Nunca force push, e branches protegidas só por PR.
+- **Uso pela assinatura:** chaves de API são retiradas do ambiente do Claude.
 - **O console só manda ids.** Endereços e dados do card vêm do que o daemon já conhece.
 - Código, comentários e textos em português. Comentários explicam o porquê, não o quê.
 - Commits, branches e PRs não levam crédito a ferramentas de IA.
@@ -79,7 +86,8 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Cabeçalho invertido:** o símbolo original é preto. No fundo escuro ele é desenhado em marfim. Na bandeja, a versão segue o tema da barra de tarefas.
 - **Popup aberto fora da tela:** o Tk só calcula a quebra de linha de janelas já exibidas. O popup nasce fora da tela, é medido e então posicionado.
 - **Saída forçada do daemon:** em raras ocasiões o `mainloop` do Tk demorou a atender o pedido de encerrar. A causa não foi encontrada. Depois de 5 s o daemon sai à força e registra no log onde estava.
-- **Botão "Resolver" sem efeito:** a ação ainda não foi definida. O ponto de entrada é `Popup._resolver`.
+- **Resolver em processo próprio:** a janela do Claude (`ikhnaie resolver ID`) não depende do daemon, que pode ser encerrado no meio. Ela só pede ao daemon que registre no log (`registrar`).
+- **Plano e execução são conversas separadas:** a execução roda em outra pasta, e o Claude Code guarda as conversas por pasta. O plano aprovado vai no pedido.
 
 ## Como estender
 

@@ -90,6 +90,10 @@ class _LeitorAdf:
         return "".join(map(self.texto, filhos)) + ("\n" if tipo in _BLOCOS else "")
 
 
+def texto_adf(no: object) -> str:
+    return re.sub(r"\n{3,}", "\n\n", _LeitorAdf().texto(no)).strip()
+
+
 def _nome(campo: object) -> str:
     """Nome legível de um campo do Jira, que pode vir vazio."""
     if not isinstance(campo, dict):
