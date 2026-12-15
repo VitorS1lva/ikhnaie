@@ -41,12 +41,16 @@ class Popups:
 
     `atrelar(card, ao_terminar)` não pode bloquear e deve responder na thread principal.
     `resolver(card)` abre a janela do Claude e devolve o motivo se não conseguir.
+    `ao_expirar(card)` é chamado quando o tempo acaba sem nenhuma ação, e `ao_agir(card)`
+    na primeira ação que não passa por `atrelar` ou `resolver`. Nenhum dos dois pode bloquear.
     """
 
     def __init__(self, raiz: tk.Tk, cfg: Config,
                  atrelar: Callable[[Card, AoTerminar], None],
-                 resolver: Callable[[Card], str]) -> None:
+                 resolver: Callable[[Card], str], ao_expirar: Callable[[Card], None],
+                 ao_agir: Callable[[Card], None]) -> None:
         self.raiz, self.cfg = raiz, cfg
+        self.ao_expirar, self.ao_agir = ao_expirar, ao_agir
         self.atrelar, self.resolver = atrelar, resolver
         self.escala = raiz.winfo_fpixels("1i") / 96
         self._abertos: list[Popup] = []
@@ -71,7 +75,7 @@ class Popups:
     def fechar_todos(self) -> None:
         self._fila.clear()
         for p in list(self._abertos):
-            p.fechar()
+            p.dispensar()
 
     def _avancar(self, som: bool = False) -> None:
         """Abre o que couber da fila e reposiciona a pilha."""
@@ -127,8 +131,7 @@ class Popup:
         fechar = tk.Label(topo, text="✕", bg=FUNDO, fg=SUAVE, font=("Segoe UI", 11),
                           cursor="hand2", padx=px(6))
         fechar.pack(side="right")
-        fechar.bind("<Button-1>", lambda _: self._nada("fechado pelo usuário")
-                    if card.acoes else self.fechar())
+        fechar.bind("<Button-1>", lambda _: self.dispensar())
         origem = "  ·  ".join(p for p in (card.origem or "Ikhnaie",
                                           card.autor, f"{card.quando:%d/%m %H:%M}") if p)
         self._rotulo(topo, origem, 9, SUAVE).pack(side="left", fill="x", expand=True)
@@ -145,6 +148,7 @@ class Popup:
 
         self._contador: tk.Label | None = None
         self._aviso: tk.Label | None = None
+        self._agiu = False
         self._relogio: str | None = None
         if card.acoes:
             self._acoes = tk.Frame(corpo, bg=FUNDO)
@@ -249,7 +253,10 @@ class Popup:
 
     def _contar(self, restam: int) -> None:
         if restam <= 0:
-            self._nada("tempo esgotado")
+            if not self._agiu:
+                self.dono.ao_expirar(self.card)
+            log.info("%s: nada a fazer (tempo esgotado)", self.card.chave or self.card.titulo)
+            self.fechar()
             return
         self._pintar_contador(restam)
         self._relogio = self.janela.after(1000, self._contar, restam - 1)
@@ -259,7 +266,20 @@ class Popup:
             self.janela.after_cancel(self._relogio)
             self._relogio = None
 
+    def dispensar(self) -> None:
+        """Fechado por quem usa, sem escolher uma ação."""
+        if self.card.acoes:
+            self._nada("fechado pelo usuário")
+        else:
+            self.fechar()
+
+    def _agir(self) -> None:
+        if self.card.acoes and not self._agiu:
+            self._agiu = True
+            self.dono.ao_agir(self.card)
+
     def _nada(self, motivo: str) -> None:
+        self._agir()
         log.info("%s: nada a fazer (%s)", self.card.chave or self.card.titulo, motivo)
         self.fechar()
 
@@ -319,9 +339,11 @@ class Popup:
             self.dono.fechou(self)
 
     def _abrir(self, url: str) -> None:
+        self._agir()
         navegador.abrir(url, self.dono.cfg.navegador)
 
     def _copiar(self) -> None:
+        self._agir()
         c = self.card
         partes = [c.titulo, *(f"{r}: {v}" for r, v in c.campos), c.texto,
                   *(u for _, u in c.links), c.permalink]

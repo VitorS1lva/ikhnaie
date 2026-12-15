@@ -24,9 +24,11 @@ class TestPopups(unittest.TestCase):
         self.raiz.withdraw()
         self.addCleanup(self.raiz.destroy)
         self.addCleanup(lambda: self.p.fechar_todos())
+        self.central, self.agiu = [], []
         self.pedidos, self.resolvidos, self.motivo = [], [], ""
         self.p = popup.Popups(self.raiz, Config(som=False, popup_maximo=2), self.atrelar,
-                              self.resolver)
+                              self.resolver, lambda c: self.central.append(c.id),
+                              lambda c: self.agiu.append(c.id))
 
     def atrelar(self, card, ao_terminar):
         self.pedidos.append((card, ao_terminar))
@@ -82,6 +84,20 @@ class TestPopups(unittest.TestCase):
         self.raiz.after(1300, self.raiz.quit)
         self.raiz.mainloop()
         self.assertEqual((self.titulos(), self.pedidos), ([], []))
+        self.assertEqual((self.central, self.agiu), (["1"], []))
+
+    def test_quem_agiu_nao_recebe_na_central(self):
+        self.p.cfg = Config(som=False, popup_segundos=1)
+        with mock.patch.object(popup.navegador, "abrir"):
+            clicar(self.acao(permalink="https://x.com/1").janela, "Abrir no Jira")
+        self.raiz.after(1300, self.raiz.quit)
+        self.raiz.mainloop()
+        self.assertEqual((self.titulos(), self.central, self.agiu), ([], [], ["1"]))
+        for botao in ("Atrelar a mim", "Resolver sem", "1 s", "✕"):
+            p = self.acao()
+            self.assertTrue(clicar(p.janela, botao), botao)
+            p.fechar()
+        self.assertEqual(self.central, [])
 
     def test_aviso_sem_acoes_nao_expira(self):
         self.p.mostrar(Card("erro"))

@@ -235,6 +235,12 @@ def main() -> None:
     for pct in (100, 125, 150, 175, 200, 250, 300):  # popup nítido em qualquer escala
         quadrado(formas, round(32 * pct / 100), MARFIM).save(ASSETS / f"popup-{pct}.png")
 
+    # A central de notificações pode ser clara ou escura: o ícone leva o próprio fundo
+    icone = Image.new("RGB", (256, 256), FUNDO)
+    simbolo = quadrado(formas, 200, MARFIM)
+    icone.paste(simbolo, (28, 28), simbolo)
+    icone.save(ASSETS / "notificacao.png")
+
     for velho in ASSETS.glob("cabecalho-*.six"):
         velho.unlink()
     for linhas in (15, 11, 6):

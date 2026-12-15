@@ -14,11 +14,12 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-from . import caminhos, ipc, telas
+from . import caminhos, ipc, lancador, telas
 
 CORES = {"TRACE": "90", "DEBUG": "90", "INFO": "37", "WARNING": "33", "ERROR": "91",
          "CRITICAL": "97;41"}
 CINZA, DOURADO, SELECAO, FIM = "\x1b[90m", "\x1b[38;2;190;166;120m", "\x1b[7m", "\x1b[0m"
+VERMELHO = "\x1b[91m"
 EVENTOS = 3
 CORPO_MINIMO = 17  # linhas que os menus precisam abaixo do cabeçalho
 _CONTROLE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -81,6 +82,7 @@ class Console:
         self._estado: dict = {"situacao": "conectando", "pausado": False, "boards": []}
         self._eventos: tuple[dict, ...] = ()
         self._resposta = ""
+        self._recusado = False  # a resposta atual é um erro
         self._fim = ""  # "encerrado" ou "caiu"
         # Pilha de telas abertas: [nome, alvo, opção selecionada]
         self._pilha: list[list] = [["menu", "", 0]]
@@ -182,7 +184,8 @@ class Console:
         rodape = ["", f" {CINZA}1 a 9 abre  •  ↑/↓ e Enter  •  Esc volta{FIM}",
                   f" \x1b[{cor}m{cortar('Situação: ' + situacao, 2)}{FIM}"]
         if self._resposta:
-            rodape.append(f" {DOURADO}{cortar(self._resposta, 2)}{FIM}")
+            cor = VERMELHO if self._recusado else DOURADO
+            rodape.append(f" {cor}{cortar(self._resposta, 2)}{FIM}")
         for e in self._eventos:
             rodape.append(f" {CINZA}{e['hora']}{FIM} \x1b[{CORES.get(e['nivel'], '37')}m"
                           f"{cortar(e['texto'], 11)}{FIM}")
@@ -219,7 +222,7 @@ class Console:
                     case "log":
                         self._eventos = (*self._eventos, msg)[-EVENTOS:]
                     case "resposta":
-                        self._resposta = msg["texto"]
+                        self._resposta, self._recusado = msg["texto"], msg.get("erro", False)
                     case "focar":
                         _focar_janela()
                     case "fim":
@@ -250,6 +253,7 @@ class Console:
             # Um número a mais, digitado na pressa, não pode alterar o Jira nem encerrar tudo
             if opcao.acao not in telas.PEDEM_ENTER:
                 return self._escolher(opcao)
+            self._recusado = False
             self._resposta = f"Aperte Enter para confirmar: {opcao.texto}"
         return True
 
@@ -269,6 +273,7 @@ class Console:
             self._pilha.append([alvo, opcao.alvo, 0])
         else:
             if alvo == "atrelar":
+                self._recusado = False
                 self._resposta = "Atrelando a você…"
             try:
                 self.canal.enviar({"cmd": alvo, "id": opcao.alvo})
@@ -294,9 +299,9 @@ def recortar(blocos: list[list[str]], escolhida: int, cabe: int) -> list[str]:
 
 def executar() -> int:
     try:
-        canal = ipc.conectar()
-    except OSError:
-        print("O Ikhnaie não está em execução. Use o Ikhnaie.bat para iniciar.")
+        canal = lancador.conectar()  # a bandeja de uma versão antiga também abre este console
+    except RuntimeError as e:
+        print(e)
         msvcrt.getwch()
         return 1
     return Console(canal).executar()

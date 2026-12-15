@@ -1,4 +1,6 @@
+import io
 import unittest
+from contextlib import redirect_stdout
 
 from ikhnaie import telas
 from ikhnaie.console import Console, recortar
@@ -92,3 +94,11 @@ class TestTeclado(unittest.TestCase):
     def test_numero_sem_opcao_e_ignorado(self):
         self.teclar("90x")
         self.assertEqual((self.tela(), self.canal.pedidos), (["menu"], []))
+
+    def test_erro_aparece_em_vermelho(self):
+        for erro, cor in ((True, "\x1b[91m"), (False, "\x1b[38;2;190;166;120m")):
+            self.c._resposta, self.c._recusado = "mensagem", erro
+            tela = io.StringIO()
+            with redirect_stdout(tela):
+                self.c._corpo()
+            self.assertIn(f"{cor}mensagem", tela.getvalue())

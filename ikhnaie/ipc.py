@@ -122,6 +122,7 @@ class Servidor:
                 except Exception:
                     log.exception("Falha ao executar o comando %r", msg.get("cmd"))
                     cliente.enviar({"tipo": "resposta",
+                                    "erro": True,
                                     "texto": "O comando falhou. Detalhes no log da sessão."})
         except (EOFError, OSError, ValueError):
             pass  # console fechado

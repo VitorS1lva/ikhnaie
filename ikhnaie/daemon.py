@@ -20,15 +20,20 @@ from collections import deque
 from datetime import datetime
 from typing import Callable
 
-from . import VERSAO, caminhos, ipc, lancador, navegador, registro
+from . import VERSAO, caminhos, central, ipc, lancador, navegador, registro
 from .bandeja import Bandeja, Itens
 from .card import Card, limpar
+from .central import Central
 from .config import Config, ErroConfig, Vigia, carregar
 from .jira import ErroJira, LimiteDeUso
 from .monitor import Monitor
 from .popup import Popups
 
 log = registro.obter("daemon")
+
+
+class PedidoRecusado(Exception):
+    """O pedido do console não pôde ser atendido. A mensagem aparece em vermelho."""
 
 
 class Transmissor(logging.Handler):
@@ -50,6 +55,7 @@ class Transmissor(logging.Handler):
 class Daemon:
     def __init__(self) -> None:
         self.inicio = datetime.now()
+        self.codigo = lancador.codigo_atual()
         self.servidor = ipc.Servidor(self._atender)  # primeiro: garante instância única
         self.arquivo_log = registro.iniciar(self.inicio)
         self.transmissor = Transmissor(self.servidor)
@@ -77,12 +83,15 @@ class Daemon:
         self.raiz.withdraw()
         self.raiz.report_callback_exception = lambda t, v, tb: log.error(
             "Falha na interface", exc_info=(t, v, tb))
-        self.popups = Popups(self.raiz, self.cfg, self._atrelar_no_popup, self._resolver)
+        self.central = Central()
+        self.popups = Popups(self.raiz, self.cfg, self._atrelar_no_popup, self._resolver,
+                             self.central.guardar, self.central.retirar)
         self.bandeja = Bandeja(self._menu, self._abrir_console)
         self.monitor: Monitor | None = None  # o Monitor já chama _publicar ao ser criado
         self.monitor = Monitor(self.cfg, self._avisar, self._mudou, self._publicar, self._falhou)
 
     def executar(self) -> None:
+        central.registrar()
         self.servidor.iniciar()
         self.bandeja.start()
         self.monitor.start()
@@ -190,6 +199,15 @@ class Daemon:
             self._console_pedido = time.monotonic()
             lancador.abrir_console()
 
+    def _mostrar(self, id_: str) -> None:
+        """Reabre o popup de um card clicado na central de notificações."""
+        limite = time.monotonic() + 20
+        while self.situacao == "iniciando" and time.monotonic() < limite:
+            time.sleep(0.2)  # o clique pode ter acabado de iniciar o Ikhnaie
+        card = self.monitor.card(id_)
+        self._avisar(card or Card("Este card não está mais nas colunas monitoradas",
+                                  "Alguém pode ter pegado ou movido o card."))
+
     def _pausar(self, sim: bool) -> None:
         self.monitor.pausar(sim)
         self._publicar()
@@ -219,6 +237,7 @@ class Daemon:
             log.exception("Falha ao atrelar %s", card.chave)
             return False, f"erro inesperado ({type(e).__name__})"
         log.info("%s atrelado a você", card.chave)
+        self.central.retirar(card)  # pode ter sido atrelado pelo console
         return True, f"{card.chave} atrelado a você."
 
     def _resolver(self, card: Card) -> str:
@@ -229,6 +248,7 @@ class Daemon:
             return "Preencha RESOLVER_PASTA no .env com a pasta dos repositórios."
         log.info("Resolvendo %s com o Claude", card.chave)
         lancador.abrir_resolver(card.id, card.chave)
+        self.central.retirar(card)
         return ""
 
     def _atrelar_no_popup(self, card: Card, ao_terminar: Callable[[bool, str], None]) -> None:
@@ -248,7 +268,10 @@ class Daemon:
 
     def _vigiar_config(self) -> None:
         if self._vigia.mudou():
-            self._recarregar(automatico=True)
+            try:
+                self._recarregar(automatico=True)
+            except PedidoRecusado:
+                pass  # o popup já avisou
         self.raiz.after(1000, self._vigiar_config)
 
     def _recarregar(self, automatico: bool = False) -> str:
@@ -260,7 +283,7 @@ class Daemon:
             if automatico:  # ninguém pediu, então o console pode nem estar aberto
                 self._avisar(Card("O .env tem um erro", f"{e}.\n\nO Ikhnaie continua com a "
                                   "configuração anterior. Corrija e salve de novo."))
-            return f"Nada mudou. {e}"
+            raise PedidoRecusado(f"Nada mudou. {e}") from None
         if automatico and cfg == self.cfg:
             return ""  # só comentários ou espaços: não há por que reconectar
         self.cfg = self.popups.cfg = cfg
@@ -284,6 +307,13 @@ class Daemon:
             cliente.interativo = True
             log.debug("Console conectado")
             return
+        if cmd == "codigo":
+            cliente.enviar({"tipo": "resposta", "codigo": self.codigo})
+            return
+        if cmd == "mostrar":
+            self._mostrar(str(msg.get("id", "")))
+            cliente.enviar({"tipo": "resposta"})
+            return
         if cmd == "focar":
             cliente.enviar({"tipo": "resposta", "consoles": len(self.servidor.consoles)})
             self.servidor.publicar({"tipo": "focar"})
@@ -295,8 +325,12 @@ class Daemon:
             log.info("%s", limpar(msg.get("texto")).replace("\n", " ")[:500])
             return
         log.debug("Pedido do console: %s", msg)
-        if texto := self._executar_pedido(str(cmd), str(msg.get("id", ""))):
-            cliente.enviar({"tipo": "resposta", "texto": texto})
+        try:
+            texto, erro = self._executar_pedido(str(cmd), str(msg.get("id", ""))), False
+        except PedidoRecusado as e:
+            texto, erro = str(e), True
+        if texto:
+            cliente.enviar({"tipo": "resposta", "texto": texto, "erro": erro})
 
     def _executar_pedido(self, cmd: str, id_: str) -> str:
         """Devolve o texto a mostrar. Vazio = o efeito já aparece na tela."""
@@ -305,12 +339,16 @@ class Daemon:
                 # O console só manda o id; o endereço vem do card que o daemon conhece
                 card = self.monitor.card(id_)
                 if not card:
-                    return "Este card não está mais nas colunas monitoradas."
+                    raise PedidoRecusado("Este card não está mais nas colunas monitoradas.")
                 if cmd == "atrelar":
                     ok, texto = self._atrelar(card)
-                    return texto if ok else f"Não foi possível atrelar: {texto}"
+                    if not ok:
+                        raise PedidoRecusado(f"Não foi possível atrelar: {texto}")
+                    return texto
                 if cmd == "resolver":
-                    return self._resolver(card) or f"{card.chave}: veja a janela que se abriu."
+                    if motivo := self._resolver(card):
+                        raise PedidoRecusado(motivo)
+                    return f"{card.chave}: veja a janela que se abriu."
                 navegador.abrir(card.permalink, self.cfg.navegador)
                 return f"{card.chave} aberto no navegador."
             case "pausar" | "retomar":
@@ -328,7 +366,7 @@ class Daemon:
             case "encerrar":
                 self.encerrar()
             case _:
-                return f"Pedido desconhecido: {cmd}"
+                raise PedidoRecusado(f"Pedido desconhecido: {cmd}")
         return ""
 
 

@@ -15,7 +15,7 @@ py -3 -m unittest              # testes (abre popups por um instante)
 py -3 tools/gerar_assets.py    # refazer as imagens (requer Pillow)
 ```
 
-O daemon em execução percebe mudanças no `.env` (`config.Vigia`), mas não no código: encerre e abra de novo.
+O daemon em execução percebe mudanças no `.env` (`config.Vigia`), mas não no código. Ao abrir o `Ikhnaie.bat` ou o console, um daemon com código diferente do que está no disco é trocado sozinho (`lancador.conectar`).
 
 ## Arquitetura
 
@@ -40,6 +40,8 @@ Ikhnaie.bat ─> lancador ─┬─> daemon ── monitor ─> card ─> popup
 | `ikhnaie/monitor.py` | Ciclo de consulta, cards novos, lembretes e estado salvo |
 | `ikhnaie/card.py` | `Card` e conversão do Jira (inclusive ADF) para ele; sem rede e sem interface |
 | `ikhnaie/popup.py` | Janelas dos cards, ações, contador, pilha e fila |
+| `ikhnaie/central.py` | Central de notificações do Windows: guardar, retirar e registro |
+| `abrir.pyw` | Recebe o clique na notificação (`ikhnaie:ID`) |
 | `ikhnaie/resolver.py` | Janela que resolve um card: plano, aprovação, execução e envio |
 | `ikhnaie/claude.py` | Chama o Claude Code restrito e lê as respostas |
 | `ikhnaie/repositorios.py` | Git: atualização, cópias de trabalho, push, merge e PR |
@@ -86,6 +88,7 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Cabeçalho invertido:** o símbolo original é preto. No fundo escuro ele é desenhado em marfim. Na bandeja, a versão segue o tema da barra de tarefas.
 - **Popup aberto fora da tela:** o Tk só calcula a quebra de linha de janelas já exibidas. O popup nasce fora da tela, é medido e então posicionado.
 - **Saída forçada do daemon:** em raras ocasiões o `mainloop` do Tk demorou a atender o pedido de encerrar. A causa não foi encontrada. Depois de 5 s o daemon sai à força e registra no log onde estava.
+- **Central de notificações pelo PowerShell:** a API é WinRT, que a biblioteca padrão não alcança. O script é fixo e o conteúdo vai pela entrada padrão. O clique chega por um endereço (`ikhnaie:ID`) porque receber direto exigiria um servidor COM. Como qualquer página pode abrir esse endereço, ele só mostra o popup e nunca age no card.
 - **Resolver em processo próprio:** a janela do Claude (`ikhnaie resolver ID`) não depende do daemon, que pode ser encerrado no meio. Ela só pede ao daemon que registre no log (`registrar`).
 - **Plano e execução são conversas separadas:** a execução roda em outra pasta, e o Claude Code guarda as conversas por pasta. O plano aprovado vai no pedido.
 

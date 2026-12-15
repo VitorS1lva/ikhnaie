@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import shutil
 import subprocess
 import sys
@@ -41,6 +42,45 @@ def permitir_foco() -> None:
     ctypes.WinDLL("user32").AllowSetForegroundWindow(-1)
 
 
+def codigo_atual() -> str:
+    """Identifica o código que está no disco, para saber se o daemon roda uma versão antiga."""
+    h = hashlib.sha256()
+    for arquivo in sorted(Path(__file__).parent.glob("*.py")):
+        h.update(arquivo.name.encode() + arquivo.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def conectar() -> ipc.Canal:
+    """Conecta ao daemon, subindo-o se preciso. Um daemon de código antigo é trocado."""
+    try:
+        canal = ipc.conectar()
+        canal.enviar({"cmd": "codigo"})
+        # Versões que não conhecem este pedido respondem sem o campo
+        if canal.receber().get("codigo") == codigo_atual():
+            return canal
+        print("O Ikhnaie foi atualizado. Reiniciando...")
+        _esperar_fim(canal)
+    except (OSError, EOFError):
+        pass  # não está rodando ou encerrou agora
+    return _subir_daemon()
+
+
+def _esperar_fim(canal: ipc.Canal) -> None:
+    canal.enviar({"cmd": "encerrar"})
+    try:
+        while True:  # o daemon fecha a conexão quando termina
+            canal.receber()
+    except (EOFError, OSError):
+        canal.fechar()
+    limite = time.monotonic() + 5
+    while time.monotonic() < limite:  # o endereço demora um instante a ficar livre
+        try:
+            ipc.conectar().fechar()
+        except (OSError, EOFError):
+            return
+        time.sleep(0.1)
+
+
 def _subir_daemon() -> ipc.Canal:
     processo = subprocess.Popen(
         [_python(com_janela=False), "-m", "ikhnaie", "daemon"], cwd=caminhos.RAIZ,
@@ -59,17 +99,26 @@ def _subir_daemon() -> ipc.Canal:
 
 def iniciar() -> int:
     try:
-        canal = ipc.conectar()
-    except OSError:
-        try:
-            canal = _subir_daemon()
-        except RuntimeError as e:
-            print(e, file=sys.stderr)
-            return 1
+        canal = conectar()
+    except RuntimeError as e:
+        print(e, file=sys.stderr)
+        return 1
     permitir_foco()
     canal.enviar({"cmd": "focar"})
     if not canal.receber()["consoles"]:
         abrir_console()
+    canal.fechar()
+    return 0
+
+
+def mostrar(id_: str) -> int:
+    """Reabre o popup de um card, a pedido da central de notificações."""
+    try:
+        canal = conectar()
+    except RuntimeError:
+        return 1
+    canal.enviar({"cmd": "mostrar", "id": id_})
+    canal.receber()  # só fecha depois de o daemon atender
     canal.fechar()
     return 0
 
@@ -80,10 +129,6 @@ def encerrar() -> int:
     except OSError:
         print("O Ikhnaie não está em execução.")
         return 0
-    canal.enviar({"cmd": "encerrar"})
-    try:
-        while True:  # o daemon fecha a conexão quando termina
-            canal.receber()
-    except (EOFError, OSError):
-        print("Ikhnaie encerrado.")
+    _esperar_fim(canal)
+    print("Ikhnaie encerrado.")
     return 0

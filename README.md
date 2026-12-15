@@ -82,9 +82,11 @@ Um card gera popup quando:
 |---|---|
 | **Atrelar a mim** | Coloca você como responsável no Jira. Se outra pessoa já tiver pegado o card, nada muda e o popup avisa |
 | **Resolver sem atrelar a mim** | Abre a janela do Claude para o card, sem mudar o responsável. Veja [abaixo](#-resolver-com-o-claude) |
-| **Não fazer nada** | Fecha o popup. É escolhido sozinho quando o contador de 40 segundos chega a zero |
+| **Não fazer nada** | Fecha o popup. É escolhido sozinho quando o contador de 40 segundos chega a zero, e o card vai para a central de notificações |
 | **Abrir no Jira** | Abre o card no Chrome, mesmo que ele não seja o seu navegador padrão |
 | **Copiar** | Copia as informações do card |
+
+Se o tempo acabar sem você tocar no popup, o card fica guardado na **central de notificações** do Windows (`Win` + `N`). Clicar nele reabre o popup com os botões. Se você usar qualquer botão, ou fechar no ✕, ele não vai para lá.
 
 > [!NOTE]
 > Na primeira execução, os cards que já estavam nos boards não geram popup na hora, só o lembrete. Os que chegarem com o Ikhnaie desligado ou pausado aparecem quando ele voltar, se ainda estiverem lá. Comentários e edições não geram popup.
@@ -234,6 +236,7 @@ Em `TRACE`, o conteúdo completo dos cards novos vai para o arquivo. Se os cards
 
 - O símbolo do cabeçalho aparece em alta resolução no **Windows Terminal 1.22 ou mais novo**. Em versões anteriores, aparece só o nome.
 - O Windows 11 costuma esconder ícones novos. Para deixar o símbolo sempre visível, clique na seta `^` da barra de tarefas e arraste-o para fora.
+- Para usar a central de notificações, o Ikhnaie registra o próprio nome e o endereço `ikhnaie:` no Registro do Windows, só para o seu usuário (`HKCU\Software\Classes`). Se mudar o projeto de pasta, abra o `Ikhnaie.bat` uma vez para atualizar.
 - Os logs antigos não são apagados automaticamente.
 - Para rodar os testes: `py -3 -m unittest`.
 
