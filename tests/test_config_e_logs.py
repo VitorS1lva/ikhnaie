@@ -22,7 +22,7 @@ class TestConfig(unittest.TestCase):
         c = carregar(caminhos.CONFIG_EXEMPLO)
         self.assertEqual(replace(c, boards=()), Config())
         self.assertEqual(c.boards, (Board("Suporte", ("Primeira resposta", "A Fazer")),
-                                    Board("Melhorias e estabilização", ("A Fazer",))))
+                                    Board("Melhorias e estabilização", ("A Fazer",), False)))
         self.assertEqual(c.pendencias, ["JIRA_SITE", "JIRA_EMAIL", "JIRA_TOKEN"])
 
     def test_formato_do_env(self):
@@ -40,7 +40,8 @@ POPUP_SOM=não
     def test_recusa_valores_invalidos(self):
         for texto in ("JIRA_SITE=https://mau.com/x.atlassian.net", "JIRA_SITE=empresa",
                       "INTERVALO_SEGUNDOS=1", "POPUP_SEGUNDOS=dez", "POPUP_SOM=talvez",
-                      "LOG_NIVEL=x", "NAVEGADOR=opera", "BOARD_1_NOME=Suporte", "linha solta"):
+                      "LOG_NIVEL=x", "NAVEGADOR=opera", "BOARD_1_NOME=Suporte",
+                      "BOARD_1_NOME=S\nBOARD_1_COLUNAS=A\nBOARD_1_ALERTA=talvez", "linha solta"):
             with self.subTest(texto), self.assertRaises(ErroConfig):
                 self.ler(texto)
 

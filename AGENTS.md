@@ -67,7 +67,7 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Nome do log:** `[LOG] Sessão DD-MM-AAAA_HH-MM-SS.log`, um por execução do daemon.
 - **Segredos:** o token fica só no `.env`. Não o registre, não o envie pelo pipe e não o coloque em exemplos. `.env`, `data/` e `logs/` não são versionados. O repositório é público: nada de nomes da empresa ou de colegas em código, testes e documentos.
 - **Conteúdo do Jira não é confiável.** Remova caracteres de controle e só abra links por `navegador.abrir`, que recusa o que não for página.
-- **Nenhum card se perde em silêncio.** O estado só avança depois que o card é entregue, e um card que não pôde ser interpretado ainda gera popup.
+- **Nenhum card se perde em silêncio.** O estado só avança depois que o card é entregue, e um card que não pôde ser interpretado ainda gera popup. A exceção é o board com `BOARD_n_ALERTA=não`, que quem usa escolheu ver só no console.
 - **O popup não rouba o foco** da janela em uso (`WS_EX_NOACTIVATE`).
 - **A única escrita no Jira é atribuir o card a quem usa**, e só após o clique em "Atrelar a mim". Ela confere o responsável antes e não tira o card de outra pessoa. Qualquer nova escrita precisa de pedido explícito.
 - **O Claude roda restrito** (`--restricted`, sem terminal, internet ou MCP), porque o texto do card é de terceiros. Não acrescente ferramentas sem rever esse risco. O card vai pela entrada padrão, nunca como argumento.

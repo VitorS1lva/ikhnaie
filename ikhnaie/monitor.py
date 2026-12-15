@@ -189,10 +189,11 @@ class Monitor(threading.Thread):
             mudou, self.boards = novos != self.boards, novos
         if mudou:
             self._ao_atualizar()
-        for quadro, issues, situacao in zip(self._quadros, brutos, novos):
-            self._avisar_do(quadro, issues, situacao.cards)
+        for board, quadro, issues, situacao in zip(self._cfg.boards, self._quadros, brutos, novos):
+            self._avisar_do(quadro, issues, situacao.cards, board.alerta)
 
-    def _avisar_do(self, quadro: Quadro, issues: list[dict], cards: tuple[Card, ...]) -> None:
+    def _avisar_do(self, quadro: Quadro, issues: list[dict], cards: tuple[Card, ...],
+                   alerta: bool) -> None:
         chave = hashlib.sha256("\n".join(
             (self._cfg.site, self._eu, quadro.jql)).encode()).hexdigest()[:16]
         agora = self._relogio()
@@ -212,11 +213,14 @@ class Monitor(threading.Thread):
                 log.log(registro.TRACE, "Card bruto: %s", json.dumps(issue, ensure_ascii=False))
             elif (self._cfg.lembrete and not card.meu
                     and agora - avisos[card.id] >= self._cfg.lembrete * 60):
-                log.info("Lembrete em %s: %s", quadro.nome, card.titulo)
+                if alerta:
+                    log.info("Lembrete em %s: %s", quadro.nome, card.titulo)
                 card = replace(card, lembrete=True)
             else:
                 continue
-            self._ao_avisar(card)
+            if alerta:
+                self._ao_avisar(card)
+            # Sem alerta também conta como avisado: ao religar, nada chega acumulado
             avisos[card.id] = agora
             self._estado.gravar(chave, avisos)
 

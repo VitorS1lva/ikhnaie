@@ -17,6 +17,7 @@ class ErroConfig(Exception):
 class Board:
     nome: str
     colunas: tuple[str, ...]
+    alerta: bool = True  # False = aparece só no console
 
 
 @dataclass(frozen=True)
@@ -112,6 +113,12 @@ def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
             raise ErroConfig(f"{chave}: use um número entre {minimo} e {maximo}")
         return int(texto)
 
+    def sim_ou_nao(chave: str) -> bool:
+        texto = (env.get(chave) or "sim").lower()
+        if texto not in ("sim", "não", "nao", "true", "false", "1", "0"):
+            raise ErroConfig(f"{chave}: use sim ou não")
+        return texto in ("sim", "true", "1")
+
     site = env.get("JIRA_SITE", "").lower()
     if site:
         # Aceita também um link qualquer copiado do Jira. Só atlassian.net, porque o
@@ -128,11 +135,8 @@ def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
             colunas = _lista(env.get(f"BOARD_{n}_COLUNAS", ""))
             if not colunas:
                 raise ErroConfig(f"BOARD_{n}_COLUNAS: informe ao menos uma coluna")
-            boards.append(Board(nome, colunas))
+            boards.append(Board(nome, colunas, sim_ou_nao(f"BOARD_{n}_ALERTA")))
 
-    som = (env.get("POPUP_SOM") or "sim").lower()
-    if som not in ("sim", "não", "nao", "true", "false", "1", "0"):
-        raise ErroConfig("POPUP_SOM: use sim ou não")
     navegador = (env.get("NAVEGADOR") or "chrome").lower().replace("padrao", "padrão")
     if navegador not in ("chrome", "padrão"):
         raise ErroConfig("NAVEGADOR: use chrome ou padrão")
@@ -146,6 +150,6 @@ def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
         lembrete=numero("LEMBRETE_MINUTOS", 30, 0, 1440),
         popup_segundos=numero("POPUP_SEGUNDOS", 40, 5, 3600),
         popup_maximo=numero("POPUP_MAXIMO", 3, 1, 6),
-        som=som in ("sim", "true", "1"), navegador=navegador, nivel_log=nivel,
+        som=sim_ou_nao("POPUP_SOM"), navegador=navegador, nivel_log=nivel,
         resolver_pasta=env.get("RESOLVER_PASTA", ""),
     )

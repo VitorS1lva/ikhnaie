@@ -85,6 +85,19 @@ class TestMonitor(unittest.TestCase):
         self.m.passo()
         self.assertEqual(len(self.avisos), 2)
 
+    def test_board_sem_alerta_aparece_so_no_console(self):
+        mudo = self.novo(Config(**{**CFG.__dict__, "boards": (
+            Board("S", ("Fila",)), Board("M", ("Fila",), alerta=False))}))
+        mudo.passo()
+        self.api.s, self.api.m = [issue(1)], [issue(2)]
+        mudo.passo()
+        self.agora += 30 * 60
+        mudo.passo()
+        self.assertEqual(self.avisos, ["A-1", "A-1 lembrete"])
+        self.assertEqual([c.chave for c in mudo.boards[1].cards], ["A-2"])
+        self.m.passo()  # alerta religado: nada acumulado
+        self.assertEqual(len(self.avisos), 2)
+
     def test_lembrete_desligado(self):
         m = self.novo(Config(**{**CFG.__dict__, "lembrete": 0}))
         self.api.s = [issue(1)]

@@ -166,11 +166,13 @@ Tudo fica no `.env`, criado a partir do [`.env.example`](.env.example). As mudan
 |---|---|
 | `BOARD_1_NOME` | Nome do board, igual ao do Jira (`Suporte`) |
 | `BOARD_1_COLUNAS` | Colunas monitoradas, separadas por vírgula (`Primeira resposta, A Fazer`) |
+| `BOARD_1_ALERTA` | `sim` mostra popup e lembretes; `não` deixa os cards só no console (`sim`) |
 | `BOARD_2_NOME` | `Melhorias e estabilização` |
 | `BOARD_2_COLUNAS` | `A Fazer` |
+| `BOARD_2_ALERTA` | `não` |
 | `OUTROS_RESPONSAVEIS` | Pessoas cujos cards também aparecem, separadas por vírgula |
 
-Para mais boards, continue a numeração: `BOARD_3_NOME`, `BOARD_3_COLUNAS`...
+Para mais boards, continue a numeração: `BOARD_3_NOME`, `BOARD_3_COLUNAS`... Sem a linha `ALERTA`, o board avisa.
 
 </details>
 
