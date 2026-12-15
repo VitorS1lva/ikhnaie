@@ -40,6 +40,7 @@ Ikhnaie.bat ─> lancador ─┬─> daemon ── monitor ─> card ─> popup
 | `ikhnaie/monitor.py` | Ciclo de consulta, cards novos, lembretes e estado salvo |
 | `ikhnaie/card.py` | `Card` e conversão do Jira (inclusive ADF) para ele; sem rede e sem interface |
 | `ikhnaie/popup.py` | Janelas dos cards, ações, contador, pilha e fila |
+| `ikhnaie/navegador.py` | Abre links no Chrome ou no navegador padrão |
 | `ikhnaie/bandeja.py` | Ícone e menu da bandeja (Win32 via `ctypes`) |
 | `ikhnaie/console.py` | Cabeçalho, desenho e navegação dos menus |
 | `ikhnaie/telas.py` | Conteúdo de cada menu; sem terminal e sem rede |
@@ -60,7 +61,7 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Não edite `assets/` à mão**, exceto `assets/origem/`.
 - **Nome do log:** `[LOG] Sessão DD-MM-AAAA_HH-MM-SS.log`, um por execução do daemon.
 - **Segredos:** o token fica só no `.env`. Não o registre, não o envie pelo pipe e não o coloque em exemplos. `.env`, `data/` e `logs/` não são versionados. O repositório é público: nada de nomes da empresa ou de colegas em código, testes e documentos.
-- **Conteúdo do Jira não é confiável.** Remova caracteres de controle e só abra links aprovados por `url_segura`.
+- **Conteúdo do Jira não é confiável.** Remova caracteres de controle e só abra links por `navegador.abrir`, que recusa o que não for página.
 - **Nenhum card se perde em silêncio.** O estado só avança depois que o card é entregue, e um card que não pôde ser interpretado ainda gera popup.
 - **O popup não rouba o foco** da janela em uso (`WS_EX_NOACTIVATE`).
 - **A única escrita no Jira é atribuir o card a quem usa**, e só após o clique em "Atrelar a mim". Ela confere o responsável antes e não tira o card de outra pessoa. Qualquer nova escrita precisa de pedido explícito.

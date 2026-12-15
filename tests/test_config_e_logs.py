@@ -40,7 +40,7 @@ POPUP_SOM=não
     def test_recusa_valores_invalidos(self):
         for texto in ("JIRA_SITE=https://mau.com/x.atlassian.net", "JIRA_SITE=empresa",
                       "INTERVALO_SEGUNDOS=1", "POPUP_SEGUNDOS=dez", "POPUP_SOM=talvez",
-                      "LOG_NIVEL=x", "BOARD_1_NOME=Suporte", "linha solta"):
+                      "LOG_NIVEL=x", "NAVEGADOR=opera", "BOARD_1_NOME=Suporte", "linha solta"):
             with self.subTest(texto), self.assertRaises(ErroConfig):
                 self.ler(texto)
 

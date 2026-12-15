@@ -57,9 +57,9 @@ class TestPopups(unittest.TestCase):
     def test_botoes(self):
         self.p.mostrar(Card("a", campos=[("Status", "Aberto")], permalink="https://x.com/1"))
         janela = self.p._abertos[0].janela
-        with mock.patch.object(popup.os, "startfile") as abrir:
+        with mock.patch.object(popup.navegador, "abrir") as abrir:
             clicar(janela, "Abrir no Jira")
-        abrir.assert_called_once_with("https://x.com/1")
+        abrir.assert_called_once_with("https://x.com/1", "chrome")
         # A área de transferência real do usuário não é tocada pelo teste
         with mock.patch.object(self.raiz, "clipboard_clear"), \
                 mock.patch.object(self.raiz, "clipboard_append") as copiar:

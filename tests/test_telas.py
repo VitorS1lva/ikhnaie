@@ -1,7 +1,7 @@
 import unittest
 
 from ikhnaie import telas
-from ikhnaie.console import recortar
+from ikhnaie.console import Console, recortar
 
 
 def card(id_, coluna, dono="", meu=False, texto=""):
@@ -48,3 +48,47 @@ class TestTelas(unittest.TestCase):
             visiveis = recortar(blocos, escolhida, 7)
             self.assertEqual(len(visiveis), 7)
             self.assertIn(str(escolhida), visiveis)
+
+
+class CanalFalso:
+    def __init__(self):
+        self.pedidos = []
+
+    def enviar(self, msg):
+        self.pedidos.append((msg["cmd"], msg["id"]))
+
+
+class TestTeclado(unittest.TestCase):
+    def setUp(self):
+        self.canal = CanalFalso()
+        self.c = Console(self.canal)
+        self.c._estado, self.c._tamanho = ESTADO, (116, 42)
+
+    def teclar(self, teclas):
+        return [self.c._tecla(t) for t in teclas][-1]
+
+    def tela(self):
+        return [p[0] for p in self.c._pilha]
+
+    def test_numero_abre_direto(self):
+        self.teclar("12")
+        self.assertEqual(self.tela(), ["menu", "board", "card"])
+        self.assertEqual(self.c._pilha[-1][1], "1")
+        self.teclar("3")  # Voltar
+        self.assertEqual(self.tela(), ["menu", "board"])
+        self.assertFalse(self.teclar("\x1b4"))  # Sair
+
+    def test_atrelar_e_encerrar_pedem_enter(self):
+        self.teclar("121")
+        self.assertEqual(self.canal.pedidos, [])
+        self.assertIn("Enter", self.c._resposta)
+        self.teclar("\r")
+        self.assertEqual(self.canal.pedidos, [("atrelar", "1")])
+        self.teclar("\x1b\x1b36")
+        self.assertEqual(len(self.canal.pedidos), 1)
+        self.teclar("2\r")
+        self.assertNotIn(("encerrar", ""), self.canal.pedidos)
+
+    def test_numero_sem_opcao_e_ignorado(self):
+        self.teclar("90x")
+        self.assertEqual((self.tela(), self.canal.pedidos), (["menu"], []))

@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 
 VERDE, AZUL, AMARELO, CINZA, CLARO, VERMELHO = "92", "96", "93", "90", "97", "91"
 
+PEDEM_ENTER = ("pedir:atrelar", "pedir:encerrar")  # pelo número, só ficam selecionadas
+
 
 @dataclass(frozen=True)
 class Opcao:

@@ -20,9 +20,9 @@ from collections import deque
 from datetime import datetime
 from typing import Callable
 
-from . import VERSAO, caminhos, ipc, lancador, registro
+from . import VERSAO, caminhos, ipc, lancador, navegador, registro
 from .bandeja import Bandeja, Itens
-from .card import Card, url_segura
+from .card import Card
 from .config import Config, ErroConfig, Vigia, carregar
 from .jira import ErroJira, LimiteDeUso
 from .monitor import Monitor
@@ -296,8 +296,7 @@ class Daemon:
                 if cmd == "atrelar":
                     ok, texto = self._atrelar(card)
                     return texto if ok else f"Não foi possível atrelar: {texto}"
-                if url_segura(card.permalink):
-                    os.startfile(card.permalink)
+                navegador.abrir(card.permalink, self.cfg.navegador)
                 return f"{card.chave} aberto no navegador."
             case "pausar" | "retomar":
                 self._pausar(cmd == "pausar")

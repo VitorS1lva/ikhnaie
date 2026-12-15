@@ -179,7 +179,7 @@ class Console:
 
         situacao = self._estado["situacao"]
         cor = "91" if situacao.startswith(("erro", "falta")) else "90"
-        rodape = ["", f" {CINZA}↑/↓ escolhe  •  Enter confirma  •  Esc volta{FIM}",
+        rodape = ["", f" {CINZA}1 a 9 abre  •  ↑/↓ e Enter  •  Esc volta{FIM}",
                   f" \x1b[{cor}m{cortar('Situação: ' + situacao, 2)}{FIM}"]
         if self._resposta:
             rodape.append(f" {DOURADO}{cortar(self._resposta, 2)}{FIM}")
@@ -238,6 +238,7 @@ class Console:
         if tecla in ("\x00", "\xe0"):  # tecla especial: o código vem em seguida
             codigo = msvcrt.getwch()
             if codigo in "HP":
+                self._resposta = ""  # o pedido de confirmação valia para a opção anterior
                 atual[2] = (atual[2] + (1 if codigo == "P" else -1)) % len(opcoes)
         elif tecla == "\r":
             return self._escolher(opcoes[min(atual[2], len(opcoes) - 1)])
@@ -245,6 +246,11 @@ class Console:
             self._voltar()
         elif tecla in "123456789" and int(tecla) <= len(opcoes):
             atual[2] = int(tecla) - 1
+            opcao = opcoes[atual[2]]
+            # Um número a mais, digitado na pressa, não pode alterar o Jira nem encerrar tudo
+            if opcao.acao not in telas.PEDEM_ENTER:
+                return self._escolher(opcao)
+            self._resposta = f"Aperte Enter para confirmar: {opcao.texto}"
         return True
 
     def _voltar(self) -> None:

@@ -31,6 +31,7 @@ class Config:
     popup_segundos: int = 40
     popup_maximo: int = 3
     som: bool = True
+    navegador: str = "chrome"
     nivel_log: str = "TRACE"
 
     def __repr__(self) -> str:  # o token nunca aparece em logs ou tracebacks
@@ -38,7 +39,7 @@ class Config:
                 f"token={'definido' if self.token else 'vazio'}, boards={self.boards}, "
                 f"outros={self.outros}, intervalo={self.intervalo}, lembrete={self.lembrete}, "
                 f"popup_segundos={self.popup_segundos}, popup_maximo={self.popup_maximo}, "
-                f"som={self.som}, nivel_log={self.nivel_log})")
+                f"som={self.som}, navegador={self.navegador}, nivel_log={self.nivel_log})")
 
     @property
     def pendencias(self) -> list[str]:
@@ -130,6 +131,9 @@ def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
     som = (env.get("POPUP_SOM") or "sim").lower()
     if som not in ("sim", "não", "nao", "true", "false", "1", "0"):
         raise ErroConfig("POPUP_SOM: use sim ou não")
+    navegador = (env.get("NAVEGADOR") or "chrome").lower().replace("padrao", "padrão")
+    if navegador not in ("chrome", "padrão"):
+        raise ErroConfig("NAVEGADOR: use chrome ou padrão")
     nivel = (env.get("LOG_NIVEL") or "TRACE").upper()
     if nivel not in registro.NIVEIS:
         raise ErroConfig(f"LOG_NIVEL: use um destes: {', '.join(registro.NIVEIS)}")
@@ -140,5 +144,5 @@ def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
         lembrete=numero("LEMBRETE_MINUTOS", 30, 0, 1440),
         popup_segundos=numero("POPUP_SEGUNDOS", 40, 5, 3600),
         popup_maximo=numero("POPUP_MAXIMO", 3, 1, 6),
-        som=som in ("sim", "true", "1"), nivel_log=nivel,
+        som=som in ("sim", "true", "1"), navegador=navegador, nivel_log=nivel,
     )

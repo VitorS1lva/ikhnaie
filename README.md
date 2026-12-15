@@ -64,8 +64,9 @@ Abra o **`Ikhnaie.bat`** e escolha o board. Aparecem os cards das colunas monito
 
 | Tecla | O que faz |
 |---|---|
-| `↑` `↓` ou o número | Escolhe uma opção |
-| `Enter` | Confirma |
+| `1` a `9` | Abre a opção com esse número. **Atrelar a mim** e **Encerrar** ainda pedem `Enter` |
+| `↑` `↓` | Escolhe uma opção |
+| `Enter` | Confirma a opção escolhida |
 | `Esc` | Volta para a tela anterior |
 
 ### 🔔 Popups
@@ -80,7 +81,7 @@ Um card gera popup quando:
 | **Atrelar a mim** | Coloca você como responsável no Jira. Se outra pessoa já tiver pegado o card, nada muda e o popup avisa |
 | **Resolver sem atrelar a mim** | Ainda não faz nada: a ação será definida |
 | **Não fazer nada** | Fecha o popup. É escolhido sozinho quando o contador de 40 segundos chega a zero |
-| **Abrir no Jira** | Abre o card no navegador |
+| **Abrir no Jira** | Abre o card no Chrome, mesmo que ele não seja o seu navegador padrão |
 | **Copiar** | Copia as informações do card |
 
 > [!NOTE]
@@ -157,6 +158,15 @@ Para mais boards, continue a numeração: `BOARD_3_NOME`, `BOARD_3_COLUNAS`...
 | `POPUP_SEGUNDOS` | Tempo até **Não fazer nada** ser escolhido (40) |
 | `POPUP_MAXIMO` | Popups ao mesmo tempo (3); os demais esperam na fila |
 | `POPUP_SOM` | Toca o som de notificação do Windows (`sim` ou `não`) |
+
+</details>
+
+<details>
+<summary><b>Links</b></summary>
+
+| Chave | Descrição |
+|---|---|
+| `NAVEGADOR` | `chrome` (padrão) ou `padrão`, para usar o navegador padrão do Windows. Sem o Chrome instalado, também usa o do Windows |
 
 </details>
 

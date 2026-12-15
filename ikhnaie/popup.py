@@ -2,15 +2,14 @@
 from __future__ import annotations
 
 import ctypes
-import os
 import tkinter as tk
 import winsound
 from collections import deque
 from ctypes import wintypes
 from typing import Callable
 
-from . import caminhos, registro
-from .card import Card, url_segura
+from . import caminhos, navegador, registro
+from .card import Card
 from .config import Config
 
 log = registro.obter("popup")
@@ -312,9 +311,7 @@ class Popup:
             self.dono.fechou(self)
 
     def _abrir(self, url: str) -> None:
-        if url_segura(url):  # nunca entrega ao Windows algo que não seja uma página
-            log.info("Abrindo link do card no navegador")
-            os.startfile(url)
+        navegador.abrir(url, self.dono.cfg.navegador)
 
     def _copiar(self) -> None:
         c = self.card
