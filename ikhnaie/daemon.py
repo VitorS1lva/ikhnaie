@@ -20,7 +20,7 @@ from collections import deque
 from datetime import datetime
 from typing import Callable
 
-from . import VERSAO, caminhos, central, ipc, lancador, navegador, registro
+from . import VERSAO, atalho, caminhos, central, ipc, lancador, navegador, registro
 from .bandeja import Bandeja, Itens
 from .card import Card, limpar
 from .central import Central
@@ -92,6 +92,7 @@ class Daemon:
 
     def executar(self) -> None:
         central.registrar()
+        threading.Thread(target=atalho.garantir, name="atalho", daemon=True).start()
         self.servidor.iniciar()
         self.bandeja.start()
         self.monitor.start()

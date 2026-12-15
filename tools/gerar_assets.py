@@ -241,6 +241,17 @@ def main() -> None:
     icone.paste(simbolo, (28, 28), simbolo)
     icone.save(ASSETS / "notificacao.png")
 
+    # Ícone do atalho: com fundo próprio, aparece em áreas de trabalho claras e escuras
+    imgs = []
+    for n in lados:
+        forma = Image.new("L", (n * 8, n * 8))
+        ImageDraw.Draw(forma).rounded_rectangle([0, 0, n * 8 - 1, n * 8 - 1], n * 8 * 0.2, fill=255)
+        tela = colorir(forma.resize((n, n), Image.Resampling.BOX), FUNDO)
+        margem = round(n * 0.08)
+        tela.alpha_composite(quadrado(formas, n - 2 * margem, MARFIM), (margem, margem))
+        imgs.append(tela)
+    imgs[-1].save(ASSETS / "ikhnaie.ico", sizes=[(n, n) for n in lados], append_images=imgs[:-1])
+
     for velho in ASSETS.glob("cabecalho-*.six"):
         velho.unlink()
     for linhas in (15, 11, 6):

@@ -21,8 +21,8 @@ log = registro.obter("central")
 
 APP, ENDERECO, GRUPO = "Ikhnaie", "ikhnaie", "cards"
 TEXTO_MAX = 200
-_POWERSHELL = Path(os.environ.get("SystemRoot", r"C:\Windows"),
-                   r"System32\WindowsPowerShell\v1.0\powershell.exe")
+POWERSHELL = Path(os.environ.get("SystemRoot", r"C:\Windows"),
+                  r"System32\WindowsPowerShell\v1.0\powershell.exe")
 # O conteúdo chega pela entrada padrão: nada do card vira comando
 _SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
@@ -77,7 +77,7 @@ def montar(card: Card) -> str:
 
 
 def _powershell(**dados: str) -> str:
-    r = subprocess.run([str(_POWERSHELL), "-NoProfile", "-NonInteractive", "-Command", _SCRIPT],
+    r = subprocess.run([str(POWERSHELL), "-NoProfile", "-NonInteractive", "-Command", _SCRIPT],
                        input=json.dumps({"app": APP, "grupo": GRUPO, **dados}),
                        capture_output=True, text=True, errors="replace", timeout=30,
                        creationflags=subprocess.CREATE_NO_WINDOW)

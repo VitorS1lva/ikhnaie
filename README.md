@@ -53,7 +53,7 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
    winget install Python.Python.3.13
    ```
 2. Crie um token em [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens): clique em **Create API token** (a opção sem escopos) e copie o token.
-3. Dê dois cliques em **`Ikhnaie.bat`**. Na primeira vez, ele cria o arquivo `.env`.
+3. Dê dois cliques em **`Ikhnaie.bat`**. Na primeira vez, ele cria o arquivo `.env` e o atalho **`Ikhnaie`**, com o ícone da estátua. O atalho abre o programa como o `.bat` e pode ser copiado para a área de trabalho.
 4. No menu, escolha **Opções > Abrir configuração** e preencha `JIRA_SITE`, `JIRA_EMAIL` e `JIRA_TOKEN`.
 5. Salve. Em alguns segundos deve aparecer `Conectado ao Jira como` e o seu nome.
 

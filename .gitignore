@@ -1,5 +1,6 @@
 .env
 data/
 logs/
+Ikhnaie.lnk
 __pycache__/
 *.pyc
