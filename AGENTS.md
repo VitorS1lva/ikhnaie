@@ -26,6 +26,7 @@ Ikhnaie.bat ─> lancador ─> daemon ─┬─ monitor ─> card ─> popup
                  (named pipe)      ├─ bandeja
                                    ├─ conversas ─> resolver ─> Claude Code e git
                                    ├─ servidor (127.0.0.1) <──> janela (ui/)
+                                   ├─ historico ─> data/historico.db
                                    └─ logs/ (arquivo da sessão)
 ```
 
@@ -44,6 +45,7 @@ Ikhnaie.bat ─> lancador ─> daemon ─┬─ monitor ─> card ─> popup
 | `ikhnaie/servidor.py` | Servidor local da janela: arquivos, pedidos (`POST /pedir`) e eventos (SSE) |
 | `ikhnaie/ui/` | A interface: HTML, CSS e JavaScript, sem bibliotecas |
 | `ikhnaie/tema.py` | Tema escolhido e cores dos popups |
+| `ikhnaie/historico.py` | Banco SQLite com os eventos de todas as sessões: gravação, pesquisa e limpeza |
 | `ikhnaie/conversa.py` | Mensagens, perguntas pendentes e histórico de cada card |
 | `ikhnaie/resolver.py` | Fluxo que resolve um card: plano, aprovação, execução e envio |
 | `ikhnaie/pedidos.py` | Textos enviados ao Claude e formato do plano |
@@ -81,6 +83,7 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **O servidor só atende a janela.** Qualquer página aberta no navegador alcança `127.0.0.1`. Por isso há código de entrada de uso único, cookie, conferência de `Host` e `Origin` e política que bloqueia tudo de fora. Não afrouxe nenhum deles, nem use scripts ou estilos dentro do HTML.
 - **Duas paletas:** claro é branco e `#011586`; escuro é preto e branco. Outras cores, só para erro, sucesso e diferenças de código. Mude `tema.py` e `ui/estilo.css` juntos.
 - **Cores com significado:** dono e prioridade saem de `card.py` (`cor_do_dono`, `cor_da_prioridade`), e a cor do board, do `.env`. A janela e o popup só desenham.
+- **O histórico sai do log.** Todo evento `INFO` ou mais grave aparece nele. Use `extra=registro.no_historico(...)` para ligar o evento a um card, e `DEBUG` para o que não interessa a quem usa. `LOG_NIVEL` só afeta o arquivo.
 - **Pastas de contexto são só para leitura.** Elas são negadas para `Edit` e `Write`, e o caminho vem do seletor do Windows. Caminhos com caracteres especiais nas regras do Claude Code são recusados, porque a proteção poderia falhar.
 - **Imagens são conferidas pelo conteúdo** (PNG ou JPEG), e nunca pelo que a janela diz.
 - **A janela só manda ids.** Endereços e dados do card vêm do que o daemon já conhece.
@@ -97,6 +100,8 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **WebView2 sem o carregador da Microsoft:** o Tk não desenha uma interface como esta, e o carregador seria uma dependência. `janela.py` chama a mesma função que ele chama, na biblioteca que vem com o Windows. Os números em `_metodo` são as posições dos métodos na interface COM e não mudam. Um navegador com `--app` foi descartado porque não deixa escolher a cor exata da barra de título.
 - **Barra de título pelo DWM:** a cor fica em `janela.BARRA`, igual ao fundo da página, e a linha que as separa é da página.
 - **Uso do Claude por `/usage`:** é respondido pelo próprio Claude Code, sem gastar uso. O texto não é um formato estável: se mudar, as barras somem, e nada mais falha. Durante uma conversa, o uso vem nos eventos `rate_limit_event`.
+- **Pesquisa sem índice de texto:** o histórico é lido inteiro quando a palavra é rara. Com 550 mil eventos (cerca de 5 anos) isso leva 0,3 s. O índice do SQLite que acha pedaços de palavra não aceita termos com menos de 3 letras, como `P1`, e só ignora acentos em versões que o Python 3.11 pode não ter. Por isso a coluna `busca` guarda o texto já sem acentos.
+- **Sessão identificada pelo início:** só há um daemon por pasta, então o horário basta, e não há tabela de sessões.
 - **Gregas desenhadas por código:** o gancho é uma lista de pontos em `gerar_assets.py`, usada na faixa e no anel.
 - **Popup aberto fora da tela:** o Tk só calcula a quebra de linha de janelas já exibidas. O popup nasce fora da tela, é medido e então posicionado.
 - **Saída forçada do daemon:** em raras ocasiões o `mainloop` do Tk demorou a atender o pedido de encerrar. A causa não foi encontrada. Depois de 5 s o daemon sai à força e registra no log onde estava.

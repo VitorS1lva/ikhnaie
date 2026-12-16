@@ -30,10 +30,10 @@ def abrir(url: str, navegador: str) -> None:
         return
     if navegador == "chrome":
         if caminho := _chrome():
-            log.info("Abrindo link no Chrome")
+            log.debug("Abrindo link no Chrome")
             # Lista, e não texto: o link chega ao Chrome como um único argumento
             subprocess.Popen([caminho, url])
             return
         log.warning("Chrome não encontrado; usando o navegador padrão")
-    log.info("Abrindo link no navegador padrão")
+    log.debug("Abrindo link no navegador padrão")
     os.startfile(url)

@@ -10,12 +10,14 @@ const ICONES = {
   enviar: "M12 19V5M6 11l6-6 6 6",
   parar: "M9 9h6v6H9Z",
   imagem: "M4 5h16v14H4ZM4 16l5-5 4 4 2-2 5 5M15.5 9.5h.01",
+  relogio: "M12 7.5V12l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+  busca: "M20 20l-4.4-4.4M17.5 10.75a6.75 6.75 0 1 1-13.5 0 6.75 6.75 0 0 1 13.5 0Z",
   pasta: "M3 6.5h6l2 2.5h10v10H3Z",
 };
 
 const IMAGENS_MAX = 5, LADO_MAX = 1568; // acima desse tamanho o Claude reduz a imagem de qualquer forma
 let uso = {};
-let estado = null, conversas = [], logs = [], aberta = null, cardAberto = null, encerrado = false;
+let estado = null, conversas = [], aberta = null, cardAberto = null, encerrado = false;
 const rascunhos = new Map(), anexos = new Map();
 const recolhidos = new Map(); // o que quem usa abriu ou fechou, para não voltar ao redesenhar
 
@@ -105,8 +107,10 @@ function desenharLateral() {
   const texto = ok ? "Monitorando" : s.charAt(0).toUpperCase() + s.slice(1);
   $("#situacao").replaceChildren(el("span", { classe: `ponto ${ok ? "ok" : erro ? "erro" : ""}` }), el("span", {}, texto));
   $("#situacao").title = estado.pausado ? "Retomar o monitoramento" : "Ver ajustes";
-  $("#ir-ajustes").toggleAttribute("aria-current", false);
-  if (r.nome === "ajustes") $("#ir-ajustes").setAttribute("aria-current", "page");
+  for (const nome of ["ajustes", "historico"]) {
+    if (r.nome === nome) $(`#ir-${nome}`).setAttribute("aria-current", "page");
+    else $(`#ir-${nome}`).removeAttribute("aria-current");
+  }
   const escuro = estado.tema_em_uso === "escuro";
   $("#trocar-tema").replaceChildren(icone(escuro ? "sol" : "lua"));
   $("#trocar-tema").setAttribute("aria-label", escuro ? "Usar tema claro" : "Usar tema escuro");
@@ -270,7 +274,7 @@ function desenharConversa() {
     el("header", {}, el("h1", {}, el("span", {}, c.chave), c.titulo),
       cardPorId(c.id) && botao("Abrir no Jira", () => pedir("abrir", { id: c.id })),
       (c.apagar = botao("Apagar conversa", async () => {
-        if (await confirmar("Apagar esta conversa?", "Só o histórico é apagado. Cópias de trabalho e branches continuam no lugar.", "Apagar", true))
+        if (await confirmar("Apagar esta conversa?", "As mensagens saem da lista e do histórico. Cópias de trabalho e branches continuam no lugar.", "Apagar", true))
           if (!(await pedir("conversa_apagar", { id: c.id })).erro) location.hash = "board/0";
       }))),
     mensagens, c.escrever));
@@ -552,20 +556,162 @@ function desenharAjustes() {
         botao("Testar popup", () => pedir("testar")))),
     el("section", {}, el("h2", {}, "Configuração"), el("p", {}, "Acesso ao Jira, boards, alertas e pasta dos repositórios. As mudanças valem ao salvar o arquivo."),
       el("div", { classe: "botoes" }, botao("Abrir configuração", () => pedir("config")), botao("Aplicar agora", () => pedir("recarregar")))),
-    el("section", {}, el("h2", {}, "Atividade"), el("p", {}, "O que aconteceu nesta sessão."),
-      el("ul", { classe: "eventos", id: "eventos" }, logs.map(linhaDeLog)),
-      el("div", { classe: "botoes" }, botao("Abrir pasta de logs", () => pedir("logs")))),
+    el("section", {}, el("h2", {}, "Histórico"), el("p", { id: "resumo-historico" }, "Fica só neste PC, e nada é apagado sozinho."),
+      el("form", { classe: "limpar", onsubmit: limparHistorico },
+        el("label", {}, "Apagar o que for anterior a", el("input", { type: "date", required: true, value: umAnoAtras() })),
+        el("button", { classe: "botao perigo" }, "Apagar"),
+        botao("Abrir pasta de logs", () => pedir("logs")))),
     el("section", {}, el("h2", {}, "Encerrar"), el("p", {}, "Fechar a janela não encerra o Ikhnaie: ele continua na bandeja do Windows."),
       el("div", { classe: "botoes" }, botao("Encerrar o Ikhnaie", async () => {
         const ativa = conversas.some((c) => c.estado === "trabalhando");
         if (await confirmar("Encerrar o Ikhnaie?", ativa ? "O Claude está trabalhando e será interrompido. Você também deixa de receber avisos."
           : "Você deixa de receber avisos de cards até abrir de novo.", "Encerrar", true)) pedir("encerrar");
       }, "perigo"))))));
-  const eventos = $("#eventos");
-  eventos.scrollTop = eventos.scrollHeight;
+  resumirHistorico();
 }
 
-const linhaDeLog = (l) => el("li", { classe: l.nivel }, el("time", {}, l.hora), el("span", {}, l.texto));
+function umAnoAtras() {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - 1);
+  return d.toLocaleDateString("sv"); // AAAA-MM-DD
+}
+
+async function resumirHistorico() {
+  const r = await pedir("historico_resumo");
+  if (r.erro || !$("#resumo-historico")) return;
+  const mega = r.tamanho / 1048576;
+  $("#resumo-historico").textContent = `${quantos(r.total, "evento", "eventos")}${r.inicio ? ` desde ${new Date(r.inicio * 1000).toLocaleDateString("pt-BR")}` : ""}, `
+    + `${mega < 0.1 ? "menos de 0,1" : mega.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB. Fica só neste PC, e nada é apagado sozinho.`;
+}
+
+async function limparHistorico(e) {
+  e.preventDefault();
+  const dia = e.target.querySelector("input").value;
+  const legivel = dia.split("-").reverse().join("/");
+  if (!(await confirmar("Apagar o histórico antigo?", `Tudo o que aconteceu antes de ${legivel} sai do histórico. Não dá para desfazer. As conversas com o Claude continuam na lista.`, "Apagar", true))) return;
+  await pedir("historico_apagar", { dia });
+  resumirHistorico();
+}
+
+// --- histórico ---
+
+const FILTROS = [["", "Tudo"], ["card", "Cards"], ["claude", "Claude"], ["erro", "Erros"]];
+const TRECHO = 260;
+const historico = { busca: "", filtro: "", todas: false, eventos: [], mais: false, sessao: 0, pedido: 0 };
+// Mesma regra do banco. Letra a letra, para a posição valer também no texto original
+const semAcento = (t) => [...t].map((c) => c.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().padEnd(c.length).slice(0, c.length)).join("");
+const palavras = () => semAcento(historico.busca).split(/\s+/).filter(Boolean);
+
+async function carregarHistorico(continuar = false) {
+  const h = historico, n = ++h.pedido;
+  const r = await pedir("historico", { busca: h.busca, filtro: h.filtro, todas: h.todas,
+    antes: continuar && h.eventos.length ? h.eventos.at(-1).id : 0 });
+  if (n !== h.pedido || r.erro) return; // quem usa já pesquisou outra coisa
+  Object.assign(h, { eventos: continuar ? [...h.eventos, ...r.eventos] : r.eventos, mais: r.mais, sessao: r.sessao });
+  desenharEventos();
+}
+
+function desenharHistorico() {
+  const h = historico;
+  let espera;
+  if (!$("#eventos")) {
+    Object.assign(h, { busca: "", filtro: "", todas: false, eventos: [], mais: false });
+    trocarPrincipal(el("div", { classe: "pagina" }, el("div", { classe: "historico" },
+      el("header", {}, el("h1", {}, "Histórico"), el("p", { classe: "sub", id: "escopo", role: "status" })),
+      el("div", { classe: "procurar" }, icone("busca"),
+        el("input", { type: "search", id: "busca", placeholder: "Card, sistema ou qualquer palavra", "aria-label": "Pesquisar em todas as sessões",
+          autocomplete: "off", spellcheck: "false", maxlength: "200", oninput: (e) => {
+            clearTimeout(espera);
+            espera = setTimeout(() => { h.busca = e.target.value.trim(); h.todas = false; carregarHistorico(); }, 180);
+          } })),
+      el("div", { classe: "filtros", role: "group", "aria-label": "Mostrar" }, FILTROS.map(([id, nome]) =>
+        el("button", { type: "button", "aria-pressed": String(!id), onclick: (e) => {
+          h.filtro = id;
+          e.target.parentNode.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.target)));
+          carregarHistorico();
+        } }, nome))),
+      el("div", { id: "eventos" }))));
+    $("#busca").focus({ preventScroll: true });
+  }
+  carregarHistorico();
+}
+
+function desenharEventos() {
+  const h = historico, lista = $("#eventos");
+  if (!lista) return;
+  $("#escopo").textContent = h.busca ? "Resultados de todas as sessões." : h.todas ? "Todas as sessões." : "O que aconteceu nesta sessão.";
+  const data = (t, opcoes) => new Date(t * 1000).toLocaleString("pt-BR", opcoes);
+  const grupos = [];
+  for (const e of h.eventos) {
+    const dia = data(e.quando, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    if (grupos.at(-1)?.sessao !== e.sessao || grupos.at(-1).dia !== dia) grupos.push({ sessao: e.sessao, dia, eventos: [] });
+    grupos.at(-1).eventos.push(e);
+  }
+  const nada = h.busca ? `Nada encontrado para “${h.busca}”.` : "Nada por aqui ainda.";
+  lista.replaceChildren(...(grupos.length ? grupos.map((g) => el("section", {},
+    el("h2", {}, g.dia, el("span", {}, g.sessao === h.sessao ? "sessão atual"
+      : `sessão de ${data(g.sessao, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`)),
+    el("ul", {}, g.eventos.map(linhaDoEvento)))) : [el("p", { classe: "nada" }, nada)]));
+  if (h.mais) lista.append(botao("Mostrar mais", () => carregarHistorico(true)));
+  else if (!h.busca && !h.todas) lista.append(botao("Ver sessões anteriores", () => { h.todas = true; carregarHistorico(true); }));
+}
+
+function marcar(texto) {
+  const alvo = semAcento(texto), partes = [], achados = [];
+  for (const p of palavras())
+    for (let i = alvo.indexOf(p); i >= 0; i = alvo.indexOf(p, i + p.length)) achados.push([i, i + p.length]);
+  let fim = 0;
+  for (const [a, b] of achados.sort((x, y) => x[0] - y[0])) {
+    if (b <= fim) continue;
+    partes.push(texto.slice(fim, Math.max(a, fim)), el("mark", {}, texto.slice(Math.max(a, fim), b)));
+    fim = b;
+  }
+  return [...partes, texto.slice(fim)].filter(Boolean);
+}
+
+// Planos e respostas são longos: mostra o trecho em que a palavra aparece
+function trecho(texto) {
+  if (texto.length <= TRECHO) return texto;
+  const alvo = semAcento(texto), posicoes = palavras().map((p) => alvo.indexOf(p)).filter((i) => i >= 0);
+  const i = Math.max(0, Math.min(...(posicoes.length ? posicoes : [0]), texto.length - TRECHO) - 60);
+  return `${i ? "…" : ""}${texto.slice(i, i + TRECHO).trim()}${i + TRECHO < texto.length ? "…" : ""}`;
+}
+
+function linhaDoEvento(e) {
+  const texto = e.autor === "claude" ? e.texto.replace(/\*\*|`/g, "") : e.texto, curto = trecho(texto);
+  const corpo = el("p", {}, e.autor && el("strong", {}, e.autor === "voce" ? "Você: " : "Claude: "), el("span", {}, marcar(curto)));
+  if (curto !== texto) {
+    corpo.append(" ", el("button", { type: "button", classe: "ligacao", onclick: (ev) => {
+      corpo.querySelector("span").replaceChildren(...marcar(texto));
+      ev.target.remove();
+    } }, "Ver tudo"));
+  }
+  const conversa = conversas.some((c) => c.id === e.card_id), noBoard = cardPorId(e.card_id);
+  const abrir = () => {
+    if (conversa) location.hash = `conversa/${e.card_id}`;
+    else if (noBoard) abrirCard(e.card_id);
+    else pedir("historico_abrir", { evento: e.id });
+  };
+  return el("li", { classe: e.tipo === "erro" ? "erro" : "" },
+    el("time", {}, new Date(e.quando * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })),
+    el("div", {},
+      (e.card || e.sistema) && el("div", { classe: "origem" },
+        e.card && el("button", { type: "button", title: conversa ? "Abrir a conversa" : noBoard ? "Ver o card" : "Abrir no Jira", onclick: abrir },
+          el("b", {}, marcar(e.card)), " ", marcar(e.titulo)),
+        e.sistema && el("span", { classe: "sistema" }, marcar(e.sistema))),
+      corpo));
+}
+
+function receberEvento(e) {
+  const h = historico;
+  if (!$("#eventos") || h.busca || (h.filtro && h.filtro !== e.tipo) || h.eventos[0]?.id >= e.id) return;
+  h.eventos.unshift(e);
+  // Redesenhar fecharia o que foi aberto com "Ver tudo"
+  const primeira = $("#eventos section ul"), hoje = h.eventos[1];
+  if (primeira && hoje?.sessao === e.sessao && new Date(hoje.quando * 1000).getDate() === new Date(e.quando * 1000).getDate())
+    primeira.prepend(linhaDoEvento(e));
+  else desenharEventos();
+}
 
 // --- navegação ---
 
@@ -584,6 +730,7 @@ function navegar() {
   desenharDetalhe();
   if (r.nome === "conversa") abrirConversa(r.alvo);
   else if (r.nome === "ajustes") desenharAjustes();
+  else if (r.nome === "historico") desenharHistorico();
   else desenharBoard(+r.alvo);
 }
 
@@ -596,6 +743,10 @@ function receber(msg) {
       aplicarTema();
       // A conversa não depende dos boards: redesenhar apagaria o que está sendo escrito
       if (rota().nome === "conversa" && aberta) desenharLateral();
+      else if (rota().nome === "historico" && $("#eventos")) { // nem perder a página em que se está
+        desenharLateral();
+        desenharDetalhe();
+      }
       else navegar();
       break;
     }
@@ -618,12 +769,8 @@ function receber(msg) {
     case "item":
       if (aberta?.id === msg.id) receberDaConversa(msg);
       break;
-    case "log":
-      logs = [...logs, msg].slice(-200);
-      if ($("#eventos")) {
-        $("#eventos").append(linhaDeLog(msg));
-        $("#eventos").scrollTop = $("#eventos").scrollHeight;
-      }
+    case "evento":
+      receberEvento(msg.evento);
       break;
     case "ir":
       location.hash = msg.rota;
@@ -640,6 +787,7 @@ function receber(msg) {
 $("#trocar-tema").addEventListener("click", () => pedir("tema", { tema: estado.tema_em_uso === "escuro" ? "claro" : "escuro" }));
 $("#uso").addEventListener("click", () => pedir("uso"));
 $("#situacao").addEventListener("click", () => (estado.pausado ? pedir("retomar") : (location.hash = "ajustes")));
+$("#ir-historico").append(icone("relogio"), el("span", { classe: "texto" }, "Histórico"));
 addEventListener("hashchange", navegar);
 addEventListener("keydown", (e) => {
   if (e.key === "Escape" && cardAberto && !$("dialog[open]")) abrirCard(null);
@@ -648,7 +796,6 @@ addEventListener("keydown", (e) => {
 const fonte = new EventSource("/eventos");
 let primeira = true;
 fonte.onopen = () => {
-  logs = [];
   if (!primeira) aberta = null; // reconectou: a conversa é carregada de novo
   primeira = false;
 };

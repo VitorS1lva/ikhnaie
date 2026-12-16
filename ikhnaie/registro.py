@@ -25,6 +25,23 @@ def ocultar_segredos(texto: str) -> str:
     return _SEGREDO.sub("ATATT***", texto)
 
 
+def no_historico(texto: str, card=None, tipo: str = "", sistema: str = "") -> dict:
+    """Para o `extra` do log: como o evento aparece no histórico, e de qual card ele é."""
+    dados = {"texto": texto, "sistema": sistema}
+    if card:
+        dados |= {"tipo": "card", "card_id": card.id, "card": card.chave, "titulo": card.resumo}
+    if tipo:
+        dados["tipo"] = tipo
+    return {"historico": dados}
+
+
+def definir_nivel(nivel: str) -> None:
+    """Só do arquivo: o histórico recebe os eventos mesmo com um log mais enxuto."""
+    for saida in logging.getLogger("ikhnaie").handlers:
+        if isinstance(saida, logging.FileHandler):
+            saida.setLevel(nivel)
+
+
 class Formatador(logging.Formatter):
     def __init__(self) -> None:
         super().__init__("%(asctime)s.%(msecs)03d | %(levelname)-8s | %(area)-8s | %(message)s",

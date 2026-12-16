@@ -42,7 +42,7 @@ def escolher(tema: str) -> None:
         raise ValueError(tema)
     caminhos.PREFERENCIAS.parent.mkdir(parents=True, exist_ok=True)
     caminhos.PREFERENCIAS.write_text(json.dumps({"tema": tema}), encoding="utf-8")
-    log.info("Tema: %s", tema)
+    log.debug("Tema: %s", tema)
 
 
 def em_uso() -> str:

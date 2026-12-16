@@ -111,7 +111,8 @@ class Central:
     def _guardar(self, card: Card) -> None:
         situacao = _powershell(tag=card.id or "exemplo", xml=montar(card))
         if situacao == "Enabled":
-            log.info("%s foi para a central de notificações", card.chave or card.titulo)
+            log.info("%s foi para a central de notificações", card.chave or card.titulo,
+                     extra=registro.no_historico("Foi para a central de notificações", card))
         else:
             log.warning("As notificações do Ikhnaie estão desligadas no Windows (%s)", situacao)
 

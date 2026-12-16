@@ -16,10 +16,10 @@ import threading
 import time
 import tkinter as tk
 import traceback
-from collections import deque
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
+from urllib.parse import quote
 
 from . import (VERSAO, atalho, caminhos, central, claude, ipc, lancador, navegador, registro,
                resolver, tema)
@@ -28,6 +28,7 @@ from .card import Card, cor_da_prioridade, cor_do_dono
 from .central import Central
 from .config import Config, ErroConfig, Vigia, carregar
 from .conversa import Conversa, Conversas
+from .historico import Historico
 from .janela import Janela
 from .jira import ErroJira, LimiteDeUso
 from .monitor import Monitor
@@ -43,22 +44,6 @@ class PedidoRecusado(Exception):
     """O pedido não pôde ser atendido. A mensagem aparece na janela como erro."""
 
 
-class Transmissor(logging.Handler):
-    """Envia os registros do log para a janela."""
-
-    def __init__(self, publicar: Callable[[dict], None]) -> None:
-        super().__init__(logging.INFO)
-        self._publicar = publicar
-        self.recentes: deque[dict] = deque(maxlen=100)
-
-    def emit(self, r: logging.LogRecord) -> None:
-        msg = {"tipo": "log", "nivel": r.levelname,
-               "hora": f"{datetime.fromtimestamp(r.created):%H:%M:%S}",
-               "texto": registro.ocultar_segredos(r.getMessage())}
-        self.recentes.append(msg)
-        self._publicar(msg)
-
-
 class Daemon:
     def __init__(self) -> None:
         self.inicio = datetime.now()
@@ -66,8 +51,8 @@ class Daemon:
         self.recados = ipc.Servidor(self._receber_recado)  # primeiro: garante instância única
         self.arquivo_log = registro.iniciar(self.inicio)
         self.servidor = Servidor(self._atender, self._mensagens_iniciais)
-        self.transmissor = Transmissor(self.servidor.publicar)
-        logging.getLogger("ikhnaie").addHandler(self.transmissor)
+        self.historico = Historico(self.inicio, self.servidor.publicar)
+        logging.getLogger("ikhnaie").addHandler(self.historico)
         log.info("Ikhnaie %s iniciado", VERSAO)
         log.debug("Python %s, %s, PID %s", platform.python_version(), platform.platform(),
                   os.getpid())
@@ -94,7 +79,7 @@ class Daemon:
         self.janela = Janela(self.servidor.url, tema.em_uso)
         self.uso: dict = {}
         self._uso_em = -USO_VALE
-        self.conversas = Conversas(self._publicar_conversa)
+        self.conversas = Conversas(self._publicar_conversa, registrar=self._registrar_conversa)
         self.popups = Popups(self.raiz, self.cfg, self._atrelar_no_popup, self._resolver,
                              self.central.guardar, self.central.retirar, tema.em_uso)
         self.bandeja = Bandeja(self._menu, self._abrir_janela)
@@ -170,6 +155,9 @@ class Daemon:
             log.info("Situação: %s", situacao)
             self.bandeja.atualizar(f"Ikhnaie: {situacao}")
             self._publicar()
+        if situacao == "monitorando":  # depois do aviso dos novos, para não parecerem antigos
+            for b in self.monitor.boards:
+                self.historico.conhecer(b.cards)
 
     def _estado(self) -> dict:
         opcoes = {b.nome: b for b in self.cfg.boards}
@@ -186,8 +174,7 @@ class Daemon:
     def _mensagens_iniciais(self) -> list[dict]:
         self._consultar_uso()
         return [self._estado(), {"tipo": "uso", **self.uso},
-                {"tipo": "conversas", "conversas": self.conversas.resumos()},
-                *({"tipo": "log", **m} for m in list(self.transmissor.recentes))]
+                {"tipo": "conversas", "conversas": self.conversas.resumos()}]
 
     def _consultar_uso(self, agora: bool = False) -> None:
         """Pergunta ao Claude Code quanto da assinatura foi usado. Demora alguns segundos."""
@@ -212,6 +199,27 @@ class Daemon:
         self.servidor.publicar(msg)
         if msg.get("estado") == "aguardando":
             self.janela.piscar()  # o plano ficou pronto enquanto quem usa fazia outra coisa
+
+    def _registrar_conversa(self, c: Conversa, item: dict) -> None:
+        sistema, autor = "", "claude"
+        match item["tipo"]:
+            case "usuario":
+                texto, autor = item["texto"] or "Enviou imagens", "voce"
+            case "claude" | "nota":
+                texto = item["texto"]
+            case "plano":
+                p = item["plano"]
+                texto = "\n".join(("Plano:", p["diagnostico"], *p["plano"]))
+                sistema = ", ".join(r["nome"] for r in p["repositorios"])
+            case "diff":
+                texto = "Alterou " + ", ".join(
+                    a["nome"] for r in item["repos"] for a in r["arquivos"])
+                sistema = ", ".join(r["nome"] for r in item["repos"] if r["arquivos"])
+                if not sistema:
+                    return
+            case _:
+                return  # cada arquivo lido seria só ruído
+        self.historico.registrar(texto, "claude", c.id, c.chave, c.titulo, sistema, autor)
 
     @staticmethod
     def _resumir(card: Card) -> dict:
@@ -290,7 +298,8 @@ class Daemon:
         except Exception as e:
             log.exception("Falha ao atrelar %s", card.chave)
             return False, f"erro inesperado ({type(e).__name__})"
-        log.info("%s atrelado a você", card.chave)
+        log.info("%s atrelado a você", card.chave,
+                 extra=registro.no_historico("Atrelado a você", card))
         self.central.retirar(card)  # pode ter sido atrelado pela janela
         return True, f"{card.chave} atrelado a você."
 
@@ -300,7 +309,8 @@ class Daemon:
             return "Este é só um exemplo: não há o que resolver."
         if not os.path.isdir(self.cfg.resolver_pasta):
             return "Preencha RESOLVER_PASTA no .env com a pasta dos repositórios."
-        log.info("Resolvendo %s com o Claude", card.chave)
+        log.info("Resolvendo %s com o Claude", card.chave,
+                 extra=registro.no_historico("Resolvendo com o Claude", card, "claude"))
         self.conversas.iniciar(card.id, card.chave, card.resumo,
                                resolver.fluxo(self.cfg, card.id, com_contexto))
         self._abrir_janela(f"conversa/{card.id}")
@@ -320,7 +330,7 @@ class Daemon:
         os.startfile(caminhos.LOGS)
 
     def _aplicar_nivel(self) -> None:
-        logging.getLogger("ikhnaie").setLevel(self.cfg.nivel_log)
+        registro.definir_nivel(self.cfg.nivel_log)
 
     def _vigiar_config(self) -> None:
         if self._vigia.mudou():
@@ -386,6 +396,8 @@ class Daemon:
         try:
             if cmd.startswith("conversa"):
                 return self._atender_conversa(cmd, id_, pedido)
+            if cmd.startswith("historico"):
+                return self._atender_historico(cmd, pedido)
             return {"texto": self._executar_pedido(cmd, id_, pedido)}
         except PedidoRecusado as e:
             return {"texto": str(e), "erro": True}
@@ -417,6 +429,7 @@ class Daemon:
             case "conversa_apagar":
                 if not self.conversas.apagar(id_):
                     raise PedidoRecusado("Encerre a conversa antes de apagar.")
+                self.historico.esquecer_conversa(id_)
                 return {"texto": "Conversa apagada."}
             case "conversa_link":
                 try:
@@ -424,6 +437,34 @@ class Daemon:
                 except (KeyError, IndexError, TypeError, ValueError):
                     raise PedidoRecusado("Este link não existe mais.") from None
                 navegador.abrir(link, self.cfg.navegador)
+            case _:
+                raise PedidoRecusado(f"Pedido desconhecido: {cmd}")
+        return {}
+
+    def _atender_historico(self, cmd: str, pedido: dict) -> dict:
+        numero = pedido.get("evento", pedido.get("antes"))
+        numero = numero if isinstance(numero, int) else 0
+        match cmd:
+            case "historico":
+                return self.historico.consultar(
+                    str(pedido.get("busca") or "")[:200], str(pedido.get("filtro") or ""),
+                    numero, pedido.get("todas") is True)
+            case "historico_resumo":
+                return self.historico.resumo()
+            case "historico_abrir":
+                chave = self.historico.chave_do_card(numero)
+                if not chave or not self.cfg.site:
+                    raise PedidoRecusado("Este card não está mais no histórico.")
+                navegador.abrir(f"https://{self.cfg.site}/browse/{quote(chave, safe='')}",
+                                self.cfg.navegador)
+            case "historico_apagar":
+                try:
+                    limite = datetime.strptime(str(pedido.get("dia")), "%Y-%m-%d")
+                except ValueError:
+                    raise PedidoRecusado("Escolha uma data.") from None
+                n = self.historico.apagar_antes(limite)
+                return {"texto": f"{n} evento(s) apagado(s)." if n
+                        else "Não há nada antes dessa data."}
             case _:
                 raise PedidoRecusado(f"Pedido desconhecido: {cmd}")
         return {}

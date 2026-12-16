@@ -278,7 +278,7 @@ class Popup:
         if restam <= 0:
             if not self._agiu:
                 self.dono.ao_expirar(self.card)
-            log.info("%s: nada a fazer (tempo esgotado)", self.card.chave or self.card.titulo)
+            self._registrar_nada("tempo esgotado")
             self.fechar()
             return
         self._pintar_contador(restam)
@@ -303,8 +303,12 @@ class Popup:
 
     def _nada(self, motivo: str) -> None:
         self._agir()
-        log.info("%s: nada a fazer (%s)", self.card.chave or self.card.titulo, motivo)
+        self._registrar_nada(motivo)
         self.fechar()
+
+    def _registrar_nada(self, motivo: str) -> None:
+        log.info("%s: nada a fazer (%s)", self.card.chave or self.card.titulo, motivo,
+                 extra=registro.no_historico(f"Nada a fazer ({motivo})", self.card))
 
     def _resolver(self, com_contexto: bool = False) -> None:
         if motivo := self.dono.resolver(self.card, com_contexto):

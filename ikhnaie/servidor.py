@@ -24,7 +24,7 @@ log = registro.obter("servidor")
 
 PEDIDO_MAX = 40_000_000  # cabem as imagens de uma mensagem
 VALIDADE_DO_CODIGO = 60
-ROTA = re.compile(r"(?:board|conversa)/\d{1,20}|ajustes")
+ROTA = re.compile(r"(?:board|conversa)/\d{1,20}|ajustes|historico")
 ARQUIVOS = {
     "/": (caminhos.UI / "index.html", "text/html; charset=utf-8"),
     "/estilo.css": (caminhos.UI / "estilo.css", "text/css; charset=utf-8"),

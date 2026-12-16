@@ -41,6 +41,6 @@ def garantir(tema: str, arquivo: Path = ARQUIVO) -> None:
                            creationflags=subprocess.CREATE_NO_WINDOW)
         if r.returncode:
             raise OSError(" ".join(r.stderr.split())[:300])
-        log.info("Atalho criado: %s", arquivo.name)
+        log.debug("Atalho criado: %s", arquivo.name)
     except (OSError, subprocess.SubprocessError) as e:
         log.warning("Não consegui criar o atalho com o ícone: %s", e)

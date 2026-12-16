@@ -52,7 +52,7 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 | **Mostra de quem é** | Cores para o dono, a prioridade e o board de cada card |
 | **Tema claro e escuro** | Branco e azul ou preto e branco, na janela, nos popups e no ícone |
 | **Discreto** | Fica na bandeja do Windows. A janela pode ser fechada sem interromper nada |
-| **Tudo registrado** | Cada sessão tem um log com os cards, as suas escolhas e os erros |
+| **Tudo registrado** | Um histórico pesquisável com os cards, as suas escolhas, as conversas e os erros de todas as sessões |
 
 <div align="center">
 
@@ -95,7 +95,7 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 
 ## Β · Como usar
 
-Abra o **`Ikhnaie.bat`** ou o atalho. À esquerda ficam os boards e as conversas com o Claude. Cada board mostra, por coluna, os cards que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Clique em um card para ver os detalhes, atrelá-lo a você, abri-lo no Jira ou resolvê-lo com o Claude.
+Abra o **`Ikhnaie.bat`** ou o atalho. À esquerda ficam o histórico, os boards e as conversas com o Claude. Cada board mostra, por coluna, os cards que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Clique em um card para ver os detalhes, atrelá-lo a você, abri-lo no Jira ou resolvê-lo com o Claude.
 
 As cores dizem em que pé está cada card:
 
@@ -107,7 +107,24 @@ As cores dizem em que pé está cada card:
 
 As cores dos boards podem ser trocadas no `.env`.
 
-Em **Ajustes** você troca o tema (claro, escuro ou igual ao Windows), pausa o monitoramento, testa o popup, abre a configuração e vê o que aconteceu na sessão. O botão ao lado de **Ajustes** alterna entre claro e escuro.
+Em **Ajustes** você troca o tema (claro, escuro ou igual ao Windows), pausa o monitoramento, testa o popup, abre a configuração e limpa o histórico. O botão ao lado de **Ajustes** alterna entre claro e escuro.
+
+### Histórico
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/telas/historico-escuro.png">
+  <img src="assets/telas/historico-claro.png" alt="Histórico de exemplo, com os eventos da sessão atual e o campo de pesquisa" width="860">
+</picture>
+
+</div>
+
+Mostra o que aconteceu na sessão atual: cards que chegaram, o que você escolheu nos popups, planos, envios, mensagens das conversas e erros. **Ver sessões anteriores** continua a lista para trás.
+
+A pesquisa procura em todas as sessões por card, sistema (o nome do repositório) ou qualquer palavra, com ou sem acento. Com mais de uma palavra, mostra só o que tem todas. Clicar em um card abre a conversa dele, os detalhes ou o Jira, nessa ordem, conforme o que ainda existir.
+
+Nada é apagado sozinho. Em **Ajustes > Histórico** você vê o tamanho e apaga o que for anterior a uma data. Apagar uma conversa também tira as mensagens dela do histórico.
 
 <div align="center">
 
@@ -348,7 +365,7 @@ Em `TRACE`, o conteúdo completo dos cards novos vai para o arquivo. Se os cards
 | `.env` | Acesso ao Jira e preferências (local, fora do git) |
 | `.env.example` | Modelo do `.env`, com os valores padrão |
 | `logs/[LOG] Sessão DD-MM-AAAA_HH-MM-SS.log` | Log de cada sessão |
-| `data/` | Cards já avisados, tema escolhido, histórico das conversas e perfil da janela |
+| `data/` | Banco do histórico (`historico.db`), conversas, cards já avisados, tema escolhido e perfil da janela |
 | `assets/` | Símbolo, gregas, ícones e telas |
 | [`AGENTS.md`](AGENTS.md) | Arquitetura e regras para quem altera o código |
 
@@ -376,7 +393,7 @@ Em `TRACE`, o conteúdo completo dos cards novos vai para o arquivo. Se os cards
 
 ### Observações
 
-- O histórico das conversas tem o conteúdo dos cards, do código e das imagens que você mandar. Ele fica só em `data/conversas/`, e cada conversa pode ser apagada na janela.
+- As conversas e o histórico têm conteúdo dos cards e do código, e as conversas, também as imagens que você mandar. Tudo fica só em `data/`, no seu PC, sem criptografia.
 - O Windows 11 costuma esconder ícones novos. Para deixar o símbolo sempre visível, clique na seta `^` da barra de tarefas e arraste-o para fora.
 - Para usar a central de notificações, o Ikhnaie registra o próprio nome e o endereço `ikhnaie:` no Registro do Windows, só para o seu usuário (`HKCU\Software\Classes`). Se mudar o projeto de pasta, abra o `Ikhnaie.bat` uma vez para atualizar.
 - Os logs antigos não são apagados automaticamente.

@@ -93,6 +93,17 @@ class TestConversa(unittest.TestCase):
         lida = Conversa.ler(self.pasta / "1.json", self.publicar)
         self.assertEqual((lida.pastas, lida.medida), (["C:/b"], {"tokens": 1, "limite": 2}))
 
+    def test_registra_so_o_que_ficou_pronto(self):
+        prontos = []
+        c = Conversa("1", "A-1", "t", registrar=lambda c, item: prontos.append(dict(item)))
+        c.falar("Ol", False)
+        c.falar("Olá", True)
+        c.falar("sem fim", False)
+        c.passo("Leu a")
+        c.usuario("oi")
+        self.assertEqual([(i["tipo"], i.get("texto")) for i in prontos if i["tipo"] != "passos"],
+                         [("claude", "Olá"), ("claude", "sem fim"), ("usuario", "oi")])
+
     def test_historico_sobrevive_ao_fechamento(self):
         todas = Conversas(self.publicar, self.pasta)
         todas.iniciar("1", "A-1", "t", lambda c: c.perguntar([botao("a", "A")]))

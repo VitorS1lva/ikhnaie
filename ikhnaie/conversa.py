@@ -59,8 +59,10 @@ def botao(id_: str, texto: str, estilo: str = "") -> dict:
 class Conversa:
     def __init__(self, id_: str, chave: str, titulo: str,
                  publicar: Callable[[dict], None] = lambda m: None,
-                 pasta: Path | None = None) -> None:
+                 pasta: Path | None = None,
+                 registrar: Callable[[Conversa, dict], None] = lambda c, i: None) -> None:
         self.id, self.chave, self.titulo = id_, chave, titulo
+        self._registrar = registrar  # recebe cada item pronto, para o histórico
         self._publicar, self._pasta = publicar, pasta
         self.itens: list[dict] = []
         self.estado = "encerrada"  # ou "trabalhando", "aguardando"
@@ -199,6 +201,8 @@ class Conversa:
             self.itens.append(item)
             self._item(len(self.itens) - 1)
             self.guardar()
+            if not item.get("andando"):
+                self._registrar(self, item)
 
     def usuario(self, texto: str, imagens: list[Path] = ()) -> None:
         self.acrescentar({"tipo": "usuario", "texto": limpar(texto),
@@ -234,6 +238,7 @@ class Conversa:
             if pronto:
                 ultimo.pop("andando", None)
                 self.guardar()
+                self._registrar(self, ultimo)
             elif time.monotonic() - self._ultimo_texto < INTERVALO_DO_TEXTO:
                 return
             self._ultimo_texto = time.monotonic()
@@ -256,6 +261,7 @@ class Conversa:
         with self._trava:
             if self.itens and self.itens[-1].pop("andando", None):
                 self._item(len(self.itens) - 1)
+                self._registrar(self, self.itens[-1])
 
     def perguntar(self, botoes: list[dict], texto: str = "", campos: list[dict] = (),
                   titulo: str = "") -> dict:
@@ -302,13 +308,15 @@ class Conversas:
     """Todas as conversas, uma por card."""
 
     def __init__(self, publicar: Callable[[dict], None],
-                 pasta: Path = caminhos.CONVERSAS) -> None:
-        self._publicar, self._pasta = publicar, pasta
+                 pasta: Path = caminhos.CONVERSAS,
+                 registrar: Callable[[Conversa, dict], None] = lambda c, i: None) -> None:
+        self._publicar, self._pasta, self._registrar = publicar, pasta, registrar
         self._trava = threading.Lock()
         self._todas: dict[str, Conversa] = {}
         for arquivo in pasta.glob("*.json") if pasta.is_dir() else ():
             try:
                 c = Conversa.ler(arquivo, publicar)
+                c._registrar = registrar
                 self._todas[c.id] = c
             except (OSError, ValueError, KeyError, TypeError):
                 log.warning("Conversa ilegível: %s", arquivo.name)
@@ -331,7 +339,8 @@ class Conversas:
             if c and c.estado != "encerrada":
                 return c
             if not c:
-                c = self._todas[id_] = Conversa(id_, chave, titulo, self._publicar, self._pasta)
+                c = self._todas[id_] = Conversa(id_, chave, titulo, self._publicar, self._pasta,
+                                                 self._registrar)
             c.freio = Freio()
             c._respostas = queue.Queue()
             c.mudar("trabalhando")

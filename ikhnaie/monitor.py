@@ -12,7 +12,9 @@ from typing import Callable
 from . import caminhos, registro
 from .card import Card, do_jira, limpar
 from .config import Config
+from .historico import descrever
 from .jira import Api, ErroJira, LimiteDeUso, NaoEncontrado, Quadro
+from .registro import no_historico
 
 log = registro.obter("monitor")
 
@@ -209,12 +211,14 @@ class Monitor(threading.Thread):
                 len(cards) - len(avisos))
         for issue, card in zip(issues, cards):
             if card.id not in avisos:
-                log.info("Card novo em %s: %s", quadro.nome, card.titulo)
+                log.info("Card novo em %s: %s", quadro.nome, card.titulo, extra=no_historico(
+                    f"Card novo em {quadro.nome}: {descrever(card)}", card))
                 log.log(registro.TRACE, "Card bruto: %s", json.dumps(issue, ensure_ascii=False))
             elif (self._cfg.lembrete and not card.meu
                     and agora - avisos[card.id] >= self._cfg.lembrete * 60):
                 if alerta:
-                    log.info("Lembrete em %s: %s", quadro.nome, card.titulo)
+                    log.info("Lembrete em %s: %s", quadro.nome, card.titulo, extra=no_historico(
+                        f"Lembrete em {quadro.nome}: {descrever(card)}", card))
                 card = replace(card, lembrete=True)
             else:
                 continue

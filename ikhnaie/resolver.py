@@ -35,6 +35,9 @@ class Resolucao:
         self.base = Path(cfg.resolver_pasta)
         self.repos = {r.nome: r for r in listar(self.base)}
 
+    def _no_historico(self, texto: str, sistema: str) -> dict:
+        return registro.no_historico(texto, self.card, "claude", sistema)
+
     def executar(self) -> None:
         if not self.repos:
             raise ErroGit(f"não há repositórios em {self.base}")
@@ -105,7 +108,8 @@ class Resolucao:
                 plano["repositorios"] = [r for r in plano["repositorios"]
                                          if r["nome"] in self.repos]
                 self.c.acrescentar({"tipo": "plano", "plano": plano})
-                log.info("%s: plano pronto", self.card.chave)
+                log.info("%s: plano pronto", self.card.chave, extra=self._no_historico(
+                    "Plano pronto", ", ".join(r["nome"] for r in plano["repositorios"])))
                 dica = "Peça um ajuste ou responda às dúvidas"
                 if plano["repositorios"]:
                     opcoes.insert(0, botao("aprovar", "Aprovar o plano", "principal"))
@@ -187,7 +191,10 @@ class Resolucao:
 
     def _implementar(self, trabalhos: list[Trabalho], plano: dict) -> None:
         log.info("%s: plano aprovado; trabalhando em %s", self.card.chave,
-                 ", ".join(f"{t.repo.nome} ({t.branch})" for t in trabalhos))
+                 ", ".join(f"{t.repo.nome} ({t.branch})" for t in trabalhos),
+                 extra=self._no_historico(
+                     "Plano aprovado: trabalhando em " + ", ".join(t.branch for t in trabalhos),
+                     ", ".join(t.repo.nome for t in trabalhos)))
         # O Claude guarda as conversas por pasta: a do plano não pode continuar aqui
         self.c.sessao = ""
         self._editar(PEDIDO_EXECUCAO.format(
@@ -264,7 +271,8 @@ class Resolucao:
         for t in trabalhos:
             t.remover(com_branch=True)
         self.c.nota("Descartado.", "ok")
-        log.info("%s: trabalho descartado", self.card.chave)
+        log.info("%s: trabalho descartado", self.card.chave, extra=self._no_historico(
+            "Trabalho descartado", ", ".join(t.repo.nome for t in trabalhos)))
         return True
 
     def _enviar(self, trabalhos: list[Trabalho], mensagem: str) -> bool:
@@ -290,13 +298,15 @@ class Resolucao:
         for t in trabalhos:
             self.c.passo(f"{t.repo.nome}: push em {t.branch}", ENVIANDO)
             t.enviar(mensagem)
-            log.info("%s: push em %s, branch %s", self.card.chave, t.repo.nome, t.branch)
+            log.info("%s: push em %s, branch %s", self.card.chave, t.repo.nome, t.branch,
+                     extra=self._no_historico(f"Push em {t.branch}", t.repo.nome))
             feito, destino = f"push feito em {t.branch}", destinos[t]
             protegida = bool(destino) and t.repo.protegida(destino)
             if destino and not protegida:
                 self.c.passo(f"{t.repo.nome}: merge em {destino}", ENVIANDO)
                 t.mesclar(destino)
-                log.info("%s: merge em %s, branch %s", self.card.chave, t.repo.nome, destino)
+                log.info("%s: merge em %s, branch %s", self.card.chave, t.repo.nome, destino,
+                         extra=self._no_historico(f"Merge em {destino}", t.repo.nome))
                 feito += f" e merge em {destino}"
             alvo = destino if protegida else t.base
             pagina = t.repo.pagina_do_pr(alvo, t.branch)
@@ -350,5 +360,7 @@ def fluxo(cfg: config.Config, id_: str, pedir_contexto: bool) -> Callable[[Conve
             Resolucao(cfg, card, comentarios, c, pedir_contexto).executar()
         except (ErroClaude, ErroGit, ErroJira, LimiteDeUso, NaoEncontrado, OSError) as e:
             c.nota(f"Não foi possível continuar: {e}", "erro")
-            log.warning("%s: resolver parou: %s", c.chave, e)
+            log.warning("%s: resolver parou: %s", c.chave, e, extra=registro.no_historico(
+                f"Não foi possível continuar: {e}", Card(c.titulo, id=c.id, chave=c.chave,
+                                                         resumo=c.titulo), "erro"))
     return executar
