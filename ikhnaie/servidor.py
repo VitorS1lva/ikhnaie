@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 from urllib.parse import parse_qs, urlsplit
 
-from . import caminhos, registro
+from . import caminhos, registro, tema
 from .conversa import ARQUIVO_DE_IMAGEM
 
 log = registro.obter("servidor")
@@ -28,11 +28,11 @@ ROTA = re.compile(r"(?:board|conversa)/\d{1,20}|ajustes|historico")
 ARQUIVOS = {
     "/": (caminhos.UI / "index.html", "text/html; charset=utf-8"),
     "/estilo.css": (caminhos.UI / "estilo.css", "text/css; charset=utf-8"),
+    "/abertura.js": (caminhos.UI / "abertura.js", "text/javascript; charset=utf-8"),
     "/app.js": (caminhos.UI / "app.js", "text/javascript; charset=utf-8"),
     "/logo.svg": (caminhos.ASSETS / "ikhnaie.svg", "image/svg+xml"),
     "/medalhao.svg": (caminhos.ASSETS / "medalhao.svg", "image/svg+xml"),
-    "/icone-claro.ico": (caminhos.ASSETS / "app-claro.ico", "image/x-icon"),
-    "/icone-escuro.ico": (caminhos.ASSETS / "app-escuro.ico", "image/x-icon"),
+    "/icone.ico": (caminhos.ASSETS / "app.ico", "image/x-icon"),
 }
 # Nada de fora é carregado nem executado, mesmo que um card traga HTML
 POLITICA = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
@@ -156,7 +156,10 @@ class _Pedido(BaseHTTPRequestHandler):
             return self._eventos()
         if url.path in ARQUIVOS:
             arquivo, tipo = ARQUIVOS[url.path]
-            return self._responder(200, arquivo.read_bytes(), tipo)
+            corpo = arquivo.read_bytes()
+            if url.path == "/":  # já na cor certa: o daemon só informa o tema depois
+                corpo = corpo.replace(b'data-tema="claro"', f'data-tema="{tema.em_uso()}"'.encode())
+            return self._responder(200, corpo, tipo)
         pasta, _, nome = url.path.rpartition("/")
         if pasta == "/imagem" and (m := ARQUIVO_DE_IMAGEM.fullmatch(nome)):
             try:

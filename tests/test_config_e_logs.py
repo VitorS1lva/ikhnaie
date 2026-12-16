@@ -22,7 +22,8 @@ class TestConfig(unittest.TestCase):
         c = carregar(caminhos.CONFIG_EXEMPLO)
         self.assertEqual(replace(c, boards=()), Config())
         self.assertEqual(c.boards, (Board("Suporte", ("Primeira resposta", "A Fazer")),
-                                    Board("Melhorias e estabilização", ("A Fazer",), False, "verde")))
+                                    Board("Melhorias e estabilização",
+                                          ("A Fazer", "Em desenvolvimento"), False, "verde")))
         self.assertEqual(c.pendencias, ["JIRA_SITE", "JIRA_EMAIL", "JIRA_TOKEN"])
 
     def test_cor_do_board_tem_padrao(self):

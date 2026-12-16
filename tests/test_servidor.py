@@ -75,6 +75,18 @@ class TestServidor(unittest.TestCase):
             for ruim in ("2-0123456789abcdef.png", "../1.json", "..%2f1.json", "1.json"):
                 self.assertEqual(self.http("GET", f"/imagem/{ruim}", **self.cookie)[0].status, 404)
 
+    def test_pagina_ja_sai_no_tema_certo(self):
+        for nome in ("claro", "escuro"):
+            with mock.patch("ikhnaie.tema.em_uso", return_value=nome):
+                corpo = self.http("GET", "/", **self.cookie)[1].decode()
+            self.assertIn(f'data-tema="{nome}"', corpo)
+
+    def test_medalhao_serve_para_a_abertura(self):
+        # abertura.js espera o anel, em traços, e depois o busto, preenchido
+        anel, busto = re.findall(r"<path [^>]+>", (caminhos.ASSETS / "medalhao.svg").read_text())
+        self.assertRegex(anel, r'stroke-width="[\d.]+" stroke-linecap="\w+" d="M')
+        self.assertRegex(busto, r'transform="[^"]+" d="M')
+
     def test_interface_cabe_na_politica(self):
         for caminho in ARQUIVOS:
             r, corpo = self.http("GET", caminho, **self.cookie)
@@ -84,6 +96,6 @@ class TestServidor(unittest.TestCase):
         self.assertIn("<title>Ikhnaie</title>", pagina)
         self.assertNotRegex(pagina, r"style=|onclick=|https?://")
         # O texto dos cards é de terceiros: nunca pode virar HTML
-        codigo = (caminhos.UI / "app.js").read_text(encoding="utf-8")
+        codigo = "".join(a.read_text(encoding="utf-8") for a in caminhos.UI.glob("*.js"))
         self.assertIsNone(re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write",
                                     codigo))

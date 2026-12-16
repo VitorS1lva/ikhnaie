@@ -1,4 +1,4 @@
-"""Tema claro (branco e azul) e escuro (preto e branco). Vale para a janela, popups e ícones."""
+"""Tema claro (branco e azul) e escuro (preto e branco). Vale para a janela e os popups."""
 from __future__ import annotations
 
 import json

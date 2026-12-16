@@ -88,8 +88,7 @@ class Daemon:
 
     def executar(self) -> None:
         central.registrar()
-        threading.Thread(target=atalho.garantir, args=(tema.em_uso(),), name="atalho",
-                         daemon=True).start()
+        threading.Thread(target=atalho.garantir, name="atalho", daemon=True).start()
         self.servidor.iniciar()
         self.recados.iniciar()
         self.bandeja.start()
@@ -366,8 +365,6 @@ class Daemon:
         tema.escolher(novo)
         self._publicar()
         self.janela.vestir()
-        threading.Thread(target=atalho.garantir, args=(tema.em_uso(),), name="atalho",
-                         daemon=True).start()
 
     # --- recados de outros processos (cada um tem sua thread de leitura) ---
 

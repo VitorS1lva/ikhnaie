@@ -214,13 +214,10 @@ class Janela:
         _metodo(item.value, 2, retorno=ctypes.c_ulong)()
 
     def vestir(self) -> None:
-        """Aplica a barra e o ícone do tema. Chame de novo quando o tema mudar."""
+        """Aplica a barra do tema. Chame de novo quando ele mudar."""
         if hwnd := self._hwnd:
             _pintar_barra(hwnd, self._tema())
             u.InvalidateRect(hwnd, None, True)
-            # O grupo espera a resposta da janela: aqui, travaria quem pediu a troca
-            threading.Thread(target=self._trocar_icone, args=(hwnd,), name="icone",
-                             daemon=True).start()
 
     # --- thread da janela ---
 
@@ -264,7 +261,7 @@ class Janela:
             raise ctypes.WinError()
         self._hwnd = hwnd
         _pintar_barra(hwnd, self._tema())
-        self._trocar_icone(hwnd)
+        self._por_icone(hwnd)
         u.ShowWindow(hwnd, 3 if maximizada else 5)
         u.SetForegroundWindow(hwnd)
 
@@ -345,9 +342,9 @@ class Janela:
             log.exception("Falha na janela (mensagem 0x%X)", msg)
         return u.DefWindowProcW(hwnd, msg, a, b)
 
-    def _trocar_icone(self, hwnd: int) -> None:
+    def _por_icone(self, hwnd: int) -> None:
         """Só aparência: se o Windows recusar, a janela fica com um ícone genérico."""
-        icone = str(caminhos.ASSETS / f"app-{self._tema()}.ico")
+        icone = str(caminhos.ASSETS / "app.ico")
         try:
             _definir_icone(hwnd, icone)
             _definir_grupo(hwnd, icone)

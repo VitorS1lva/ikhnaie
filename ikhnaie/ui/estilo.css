@@ -133,6 +133,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
 .trilho .cheio { fill: var(--destaque); }
 .trilho .cheio.alto { fill: var(--vermelho); }
 
+/* --- abertura --- */
+#abertura { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: var(--fundo); color: var(--destaque); }
+#abertura svg { width: min(420px, 64vmin); aspect-ratio: 1; overflow: visible; will-change: transform; }
+.abrindo body > :not(#abertura) { visibility: hidden; }
+.chegando .marca .medalhao { visibility: hidden; }
+
 /* --- botões --- */
 .botao {
   display: inline-flex; align-items: center; justify-content: center; min-height: 36px;

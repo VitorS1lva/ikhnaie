@@ -20,7 +20,7 @@ class TestJanela(unittest.TestCase):
         u.SendMessageW.restype = ctypes.c_ssize_t
         hwnd = wintypes.HWND(u.GetAncestor(wintypes.HWND(raiz.winfo_id()), 2))
         antes = u.SendMessageW(hwnd, 0x7F, 1, 0)  # WM_GETICON, grande
-        icone = str(caminhos.ASSETS / "app-claro.ico")
+        icone = str(caminhos.ASSETS / "app.ico")
         janela._definir_icone(hwnd, icone)
         janela._definir_grupo(hwnd, icone)  # levanta OSError se o Windows recusar
         raiz.update()

@@ -23,12 +23,12 @@ $a.Save()
 """
 
 
-def garantir(tema: str, arquivo: Path = ARQUIVO) -> None:
+def garantir(arquivo: Path = ARQUIVO) -> None:
     """Cria o atalho se ele faltar, tiver outro ícone ou apontar para outra pasta.
 
     Pode levar um segundo.
     """
-    icone = str(caminhos.ASSETS / f"app-{tema}.ico")
+    icone = str(caminhos.ASSETS / "app.ico")
     try:
         # O atalho guarda caminhos completos: se o projeto mudou de pasta, é preciso refazer
         if arquivo.exists() and icone.encode("utf-16-le") in arquivo.read_bytes():

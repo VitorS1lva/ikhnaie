@@ -96,10 +96,11 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Comparar ids em vez de usar `updated` ou `created`:** um card antigo pode entrar no filtro hoje (ao ser atribuído, por exemplo), e um card que já estava nele pode ser editado. Só a comparação do conjunto separa os dois casos.
 - **Lista vazia confere o acesso:** com token inválido, o Jira pode tratar a consulta como anônima e responder vazio em vez de erro.
 - **Redirecionamentos bloqueados e só `.atlassian.net`:** o `urllib` repassaria o token ao destino.
-- **Símbolo por tema:** azul no claro e branco no escuro. Na bandeja, a versão segue o tema da barra de tarefas, e não o escolhido.
+- **Símbolo por tema:** azul no claro e branco no escuro, dentro da janela e nos popups. Os ícones não mudam: o do programa é azul sobre branco, e o da bandeja, branco sobre azul, porque `#011586` sozinho some na barra de tarefas escura.
 - **WebView2 sem o carregador da Microsoft:** o Tk não desenha uma interface como esta, e o carregador seria uma dependência. `janela.py` chama a mesma função que ele chama, na biblioteca que vem com o Windows. Os números em `_metodo` são as posições dos métodos na interface COM e não mudam. Um navegador com `--app` foi descartado porque não deixa escolher a cor exata da barra de título.
 - **Barra de título pelo DWM:** a cor fica em `janela.BARRA`, igual ao fundo da página, e a linha que as separa é da página.
 - **Uso do Claude por `/usage`:** é respondido pelo próprio Claude Code, sem gastar uso. O texto não é um formato estável: se mudar, as barras somem, e nada mais falha. Durante uma conversa, o uso vem nos eventos `rate_limit_event`.
+- **Animação de abertura:** `ui/abertura.js` usa os traços do próprio `medalhao.svg`, recortados pela silhueta. A página já sai do servidor com o tema em uso, para não piscar na cor errada. Ela não roda quando a janela abre direto em uma conversa nem com as animações do Windows desligadas.
 - **Pesquisa sem índice de texto:** o histórico é lido inteiro quando a palavra é rara. Com 550 mil eventos (cerca de 5 anos) isso leva 0,3 s. O índice do SQLite que acha pedaços de palavra não aceita termos com menos de 3 letras, como `P1`, e só ignora acentos em versões que o Python 3.11 pode não ter. Por isso a coluna `busca` guarda o texto já sem acentos.
 - **Sessão identificada pelo início:** só há um daemon por pasta, então o horário basta, e não há tabela de sessões.
 - **Gregas desenhadas por código:** o gancho é uma lista de pontos em `gerar_assets.py`, usada na faixa e no anel.

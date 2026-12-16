@@ -9,7 +9,7 @@
 
 **Ikhnaie: fica de olho nos seus boards do Jira, avisa de cada card novo e ajuda você a resolvê-lo.**
 
-![Versão 1.0.5](https://img.shields.io/badge/vers%C3%A3o-1.0.5-011586?style=flat-square&labelColor=white)
+![Versão 1.0.6](https://img.shields.io/badge/vers%C3%A3o-1.0.6-011586?style=flat-square&labelColor=white)
 ![Windows 11](https://img.shields.io/badge/Windows-11-011586?style=flat-square&labelColor=white)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-011586?style=flat-square&labelColor=white)
 ![Jira Cloud](https://img.shields.io/badge/Jira-Cloud-011586?style=flat-square&labelColor=white)
@@ -50,7 +50,7 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 | **Resolve com o Claude** | Uma conversa em que o Claude lê o card e os seus repositórios, propõe um plano e, se você aprovar, faz a mudança em uma branch nova |
 | **Lembra de novo** | Se o card continuar sem você pegar, o aviso se repete a cada 30 minutos |
 | **Mostra de quem é** | Cores para o dono, a prioridade e o board de cada card |
-| **Tema claro e escuro** | Branco e azul ou preto e branco, na janela, nos popups e no ícone |
+| **Tema claro e escuro** | Branco e azul ou preto e branco, na janela e nos popups |
 | **Discreto** | Fica na bandeja do Windows. A janela pode ser fechada sem interromper nada |
 | **Tudo registrado** | Um histórico pesquisável com os cards, as suas escolhas, as conversas e os erros de todas as sessões |
 
@@ -95,7 +95,7 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 
 ## Β · Como usar
 
-Abra o **`Ikhnaie.bat`** ou o atalho. À esquerda ficam o histórico, os boards e as conversas com o Claude. Cada board mostra, por coluna, os cards que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Clique em um card para ver os detalhes, atrelá-lo a você, abri-lo no Jira ou resolvê-lo com o Claude.
+Abra o **`Ikhnaie.bat`** ou o atalho. Ao abrir, a logo se desenha na tela e vai para o menu; um clique ou `Esc` pula a animação. À esquerda ficam o histórico, os boards e as conversas com o Claude. Cada board mostra, por coluna, os cards que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Clique em um card para ver os detalhes, atrelá-lo a você, abri-lo no Jira ou resolvê-lo com o Claude.
 
 As cores dizem em que pé está cada card:
 
@@ -296,7 +296,7 @@ Tudo fica no `.env`, criado a partir do [`.env.example`](.env.example). As mudan
 | `BOARD_1_ALERTA` | `sim` mostra popup e lembretes; `não` deixa os cards só na janela (`sim`) |
 | `BOARD_1_COR` | Cor do board: `vermelho`, `verde`, `amarelo` ou `azul` (`vermelho`) |
 | `BOARD_2_NOME` | `Melhorias e estabilização` |
-| `BOARD_2_COLUNAS` | `A Fazer` |
+| `BOARD_2_COLUNAS` | `A Fazer, Em desenvolvimento` |
 | `BOARD_2_ALERTA` | `não` |
 | `BOARD_2_COR` | `verde` |
 | `OUTROS_RESPONSAVEIS` | Pessoas cujos cards também aparecem, separadas por vírgula |
@@ -394,6 +394,7 @@ Em `TRACE`, o conteúdo completo dos cards novos vai para o arquivo. Se os cards
 ### Observações
 
 - As conversas e o histórico têm conteúdo dos cards e do código, e as conversas, também as imagens que você mandar. Tudo fica só em `data/`, no seu PC, sem criptografia.
+- Se você fixou o Ikhnaie na barra de tarefas ou copiou o atalho antes da troca de ícone, refaça: a cópia aponta para o ícone antigo.
 - O Windows 11 costuma esconder ícones novos. Para deixar o símbolo sempre visível, clique na seta `^` da barra de tarefas e arraste-o para fora.
 - Para usar a central de notificações, o Ikhnaie registra o próprio nome e o endereço `ikhnaie:` no Registro do Windows, só para o seu usuário (`HKCU\Software\Classes`). Se mudar o projeto de pasta, abra o `Ikhnaie.bat` uma vez para atualizar.
 - Os logs antigos não são apagados automaticamente.

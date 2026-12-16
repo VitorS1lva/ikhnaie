@@ -145,7 +145,6 @@ function aplicarTema() {
   const t = estado.tema_em_uso;
   document.documentElement.dataset.tema = t;
   $("meta[name=theme-color]").content = t === "escuro" ? "#000000" : "#ffffff";
-  $("link[rel=icon]").href = `/icone-${t}.ico`;
 }
 
 // --- board ---
@@ -546,7 +545,7 @@ function desenharAjustes() {
     el("span", { classe: "amostra", "aria-hidden": "true" }, cores.map((c) => el("i", { classe: c }))), nome);
   trocarPrincipal(el("div", { classe: "pagina" }, el("div", { classe: "ajustes" },
     el("header", {}, el("h1", {}, "Ajustes"), el("p", { classe: "sub" }, `Ikhnaie ${estado.versao}`)),
-    el("section", {}, el("h2", {}, "Aparência"), el("p", {}, "Vale para esta janela, os popups e o ícone."),
+    el("section", {}, el("h2", {}, "Aparência"), el("p", {}, "Vale para esta janela e os popups."),
       el("div", { classe: "temas" }, tema("claro", "Claro", "c"), tema("escuro", "Escuro", "e"), tema("sistema", "Igual ao Windows", "c", "e"))),
     el("section", {}, el("h2", {}, "Monitoramento"), el("p", {}, estado.pausado
       ? "Está pausado: você não recebe avisos. Os cards que chegarem aparecem quando retomar."
@@ -741,6 +740,7 @@ function receber(msg) {
       estado = msg;
       if (anterior === JSON.stringify(msg)) return;
       aplicarTema();
+      if (!anterior) abertura(); // só agora se sabe o tema
       // A conversa não depende dos boards: redesenhar apagaria o que está sendo escrito
       if (rota().nome === "conversa" && aberta) desenharLateral();
       else if (rota().nome === "historico" && $("#eventos")) { // nem perder a página em que se está
