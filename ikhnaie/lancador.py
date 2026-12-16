@@ -1,4 +1,4 @@
-"""Sobe o daemon (se preciso) e abre o console. É o que o Ikhnaie.bat executa."""
+"""Sobe o daemon (se preciso) e abre a janela. É o que o Ikhnaie.bat executa."""
 from __future__ import annotations
 
 import ctypes
@@ -19,44 +19,40 @@ def _python(com_janela: bool) -> str:
     return str(Path(sys.executable).with_name(nome))
 
 
-def abrir_console() -> None:
-    _abrir_janela("Ikhnaie", "console")
-
-
-def abrir_resolver(id_: str, chave: str, com_contexto: bool = False) -> None:
-    _abrir_janela(f"Resolver {chave}", "resolver", id_, *(["contexto"] if com_contexto else []))
-
-
-def _abrir_janela(titulo: str, *args: str) -> None:
-    """Abre uma janela nova, de preferência no Windows Terminal."""
-    comando = [_python(com_janela=True), "-m", "ikhnaie", *args]
+def abrir_terminal(pasta: Path, outras: list[Path], sessao: str) -> None:
+    """Abre o Claude Code em um terminal, na cópia de trabalho de um card."""
+    comando = [_python(com_janela=True), "-m", "ikhnaie", "terminal", str(pasta), sessao or "-",
+               *map(str, outras)]
     if wt := shutil.which("wt.exe"):
-        subprocess.Popen([wt, "-w", "new", "--size", "116,42", "nt", "--title", titulo,
+        subprocess.Popen([wt, "-w", "new", "nt", "--title", f"Claude: {pasta.name}",
                           "--suppressApplicationTitle", "-d", str(caminhos.RAIZ), *comando])
     else:
         subprocess.Popen(comando, cwd=caminhos.RAIZ, creationflags=CREATE_NEW_CONSOLE)
 
 
 def permitir_foco() -> None:
-    """Deixa o console, que é outro processo, trazer a própria janela para a frente."""
+    """Deixa o daemon, que é outro processo, trazer a janela para a frente."""
     ctypes.WinDLL("user32").AllowSetForegroundWindow(-1)
 
 
 def codigo_atual() -> str:
     """Identifica o código que está no disco, para saber se o daemon roda uma versão antiga."""
     h = hashlib.sha256()
-    for arquivo in sorted(Path(__file__).parent.glob("*.py")):
+    pasta = Path(__file__).parent
+    for arquivo in sorted([*pasta.glob("*.py"), *pasta.glob("ui/*")]):
         h.update(arquivo.name.encode() + arquivo.read_bytes())
     return h.hexdigest()[:16]
 
 
 def conectar() -> ipc.Canal:
-    """Conecta ao daemon, subindo-o se preciso. Um daemon de código antigo é trocado."""
+    """Conecta ao daemon, subindo-o se preciso. Um daemon de código antigo é trocado,
+    menos no meio de uma conversa com o Claude: ela seria interrompida."""
     try:
         canal = ipc.conectar()
         canal.enviar({"cmd": "codigo"})
         # Versões que não conhecem este pedido respondem sem o campo
-        if canal.receber().get("codigo") == codigo_atual():
+        resposta = canal.receber()
+        if resposta.get("codigo") == codigo_atual() or resposta.get("ocupado"):
             return canal
         print("O Ikhnaie foi atualizado. Reiniciando...")
         _esperar_fim(canal)
@@ -104,9 +100,8 @@ def iniciar() -> int:
         print(e, file=sys.stderr)
         return 1
     permitir_foco()
-    canal.enviar({"cmd": "focar"})
-    if not canal.receber()["consoles"]:
-        abrir_console()
+    canal.enviar({"cmd": "janela"})
+    canal.receber()  # só fecha depois de o daemon atender
     canal.fechar()
     return 0
 

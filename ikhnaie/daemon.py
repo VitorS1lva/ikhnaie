@@ -1,4 +1,4 @@
-"""O daemon: junta bandeja, popups, monitor dos boards, logs e consoles.
+"""O daemon: junta bandeja, popups, monitor dos boards, logs, janela e conversas.
 
 Threads: a principal é dona do Tk; as demais pedem algo a ela por `na_principal`.
 """
@@ -18,47 +18,55 @@ import tkinter as tk
 import traceback
 from collections import deque
 from datetime import datetime
+from pathlib import Path
 from typing import Callable
 
-from . import VERSAO, atalho, caminhos, central, ipc, lancador, navegador, registro
+from . import (VERSAO, atalho, caminhos, central, claude, ipc, lancador, navegador, registro,
+               resolver, tema)
 from .bandeja import Bandeja, Itens
-from .card import Card, limpar
+from .card import Card, cor_da_prioridade, cor_do_dono
 from .central import Central
 from .config import Config, ErroConfig, Vigia, carregar
+from .conversa import Conversa, Conversas
+from .janela import Janela
 from .jira import ErroJira, LimiteDeUso
 from .monitor import Monitor
 from .popup import Popups
+from .servidor import Servidor
 
 log = registro.obter("daemon")
 
+USO_VALE = 300  # segundos até consultar o uso do Claude de novo
+
 
 class PedidoRecusado(Exception):
-    """O pedido do console não pôde ser atendido. A mensagem aparece em vermelho."""
+    """O pedido não pôde ser atendido. A mensagem aparece na janela como erro."""
 
 
 class Transmissor(logging.Handler):
-    """Envia os registros do log para os consoles abertos."""
+    """Envia os registros do log para a janela."""
 
-    def __init__(self, servidor: ipc.Servidor) -> None:
+    def __init__(self, publicar: Callable[[dict], None]) -> None:
         super().__init__(logging.INFO)
-        self._servidor = servidor
-        self.recentes: deque[dict] = deque(maxlen=12)
+        self._publicar = publicar
+        self.recentes: deque[dict] = deque(maxlen=100)
 
     def emit(self, r: logging.LogRecord) -> None:
         msg = {"tipo": "log", "nivel": r.levelname,
                "hora": f"{datetime.fromtimestamp(r.created):%H:%M:%S}",
                "texto": registro.ocultar_segredos(r.getMessage())}
         self.recentes.append(msg)
-        self._servidor.publicar(msg)
+        self._publicar(msg)
 
 
 class Daemon:
     def __init__(self) -> None:
         self.inicio = datetime.now()
         self.codigo = lancador.codigo_atual()
-        self.servidor = ipc.Servidor(self._atender)  # primeiro: garante instância única
+        self.recados = ipc.Servidor(self._receber_recado)  # primeiro: garante instância única
         self.arquivo_log = registro.iniciar(self.inicio)
-        self.transmissor = Transmissor(self.servidor)
+        self.servidor = Servidor(self._atender, self._mensagens_iniciais)
+        self.transmissor = Transmissor(self.servidor.publicar)
         logging.getLogger("ikhnaie").addHandler(self.transmissor)
         log.info("Ikhnaie %s iniciado", VERSAO)
         log.debug("Python %s, %s, PID %s", platform.python_version(), platform.platform(),
@@ -68,7 +76,6 @@ class Daemon:
         self._fila: queue.Queue[Callable[[], None]] = queue.Queue()
         self._encerrando = False
         self._ultima_volta = time.monotonic()
-        self._console_pedido = float("-inf")
 
         self._vigia = Vigia()
         try:
@@ -84,16 +91,22 @@ class Daemon:
         self.raiz.report_callback_exception = lambda t, v, tb: log.error(
             "Falha na interface", exc_info=(t, v, tb))
         self.central = Central()
+        self.janela = Janela(self.servidor.url, tema.em_uso)
+        self.uso: dict = {}
+        self._uso_em = -USO_VALE
+        self.conversas = Conversas(self._publicar_conversa)
         self.popups = Popups(self.raiz, self.cfg, self._atrelar_no_popup, self._resolver,
-                             self.central.guardar, self.central.retirar)
-        self.bandeja = Bandeja(self._menu, self._abrir_console)
+                             self.central.guardar, self.central.retirar, tema.em_uso)
+        self.bandeja = Bandeja(self._menu, self._abrir_janela)
         self.monitor: Monitor | None = None  # o Monitor já chama _publicar ao ser criado
         self.monitor = Monitor(self.cfg, self._avisar, self._mudou, self._publicar, self._falhou)
 
     def executar(self) -> None:
         central.registrar()
-        threading.Thread(target=atalho.garantir, name="atalho", daemon=True).start()
+        threading.Thread(target=atalho.garantir, args=(tema.em_uso(),), name="atalho",
+                         daemon=True).start()
         self.servidor.iniciar()
+        self.recados.iniciar()
         self.bandeja.start()
         self.monitor.start()
         self._girar_fila()
@@ -102,8 +115,7 @@ class Daemon:
         # O mainloop só termina por encerrar()
         self.bandeja.encerrar()
         log.info("Sessão encerrada após %s", self._duracao())
-        self.servidor.publicar({"tipo": "fim"})
-        time.sleep(0.3)  # tempo para os consoles receberem o aviso
+        self._despedir()
         logging.shutdown()
 
     # --- thread principal ---
@@ -138,9 +150,14 @@ class Daemon:
                   "atendido" if self._encerrando else "não atendido",
                   "".join(traceback.format_stack(quadro)))
         self.bandeja.encerrar()
-        self.servidor.publicar({"tipo": "fim"})
-        time.sleep(0.3)
+        self._despedir()
         os._exit(1)
+
+    def _despedir(self) -> None:
+        self.conversas.abandonar()  # o Claude não pode continuar sem ninguém olhando
+        self.servidor.publicar({"tipo": "fim"})
+        self.janela.fechar()
+        time.sleep(0.3)  # tempo para o Claude parar e a janela fechar
 
     # --- eventos do monitor (thread do monitor) ---
 
@@ -155,15 +172,52 @@ class Daemon:
             self._publicar()
 
     def _estado(self) -> dict:
-        return {"tipo": "estado", "situacao": self.situacao,
-                "pausado": self.monitor.pausado,
+        opcoes = {b.nome: b for b in self.cfg.boards}
+        return {"tipo": "estado", "situacao": self.situacao, "versao": VERSAO,
+                "pausado": self.monitor.pausado, "tema": tema.escolhido(),
+                "tema_em_uso": tema.em_uso(), "pendencias": self.cfg.pendencias,
+                "resolver": os.path.isdir(self.cfg.resolver_pasta),
                 "boards": [{"nome": b.nome, "colunas": b.colunas,
+                            "alerta": getattr(opcoes.get(b.nome), "alerta", True),
+                            "cor": getattr(opcoes.get(b.nome), "cor", "azul"),
                             "cards": [self._resumir(c) for c in b.cards]}
                            for b in self.monitor.boards]}
 
+    def _mensagens_iniciais(self) -> list[dict]:
+        self._consultar_uso()
+        return [self._estado(), {"tipo": "uso", **self.uso},
+                {"tipo": "conversas", "conversas": self.conversas.resumos()},
+                *({"tipo": "log", **m} for m in list(self.transmissor.recentes))]
+
+    def _consultar_uso(self, agora: bool = False) -> None:
+        """Pergunta ao Claude Code quanto da assinatura foi usado. Demora alguns segundos."""
+        if (not os.path.isdir(self.cfg.resolver_pasta)
+                or not agora and time.monotonic() - self._uso_em < USO_VALE):
+            return
+        self._uso_em = time.monotonic()
+
+        def trabalho():
+            try:
+                uso = claude.consultar_uso()
+            except (claude.ErroClaude, OSError, ValueError, subprocess.SubprocessError) as e:
+                log.debug("Uso do Claude não consultado: %s", e)
+                return
+            self._publicar_conversa({"tipo": "uso", **uso})
+        threading.Thread(target=trabalho, name="uso", daemon=True).start()
+
+    def _publicar_conversa(self, msg: dict) -> None:
+        if msg["tipo"] == "uso":
+            self.uso.update({k: v for k, v in msg.items() if k != "tipo"})
+            msg = {"tipo": "uso", **self.uso}
+        self.servidor.publicar(msg)
+        if msg.get("estado") == "aguardando":
+            self.janela.piscar()  # o plano ficou pronto enquanto quem usa fazia outra coisa
+
     @staticmethod
     def _resumir(card: Card) -> dict:
-        return dataclasses.asdict(card) | {"quando": f"{card.quando:%d/%m/%Y %H:%M}"}
+        return dataclasses.asdict(card) | {
+            "quando": f"{card.quando:%d/%m/%Y %H:%M}", "cor_dono": cor_do_dono(card),
+            "cor_prioridade": cor_da_prioridade(dict(card.campos).get("Prioridade", ""))}
 
     def _publicar(self) -> None:
         if self.monitor:
@@ -175,12 +229,12 @@ class Daemon:
                     "configuração, corrija o .env e salve.")
         self.na_principal(lambda: self.popups.mostrar(card))
 
-    # --- ações da bandeja e do console ---
+    # --- ações da bandeja e da janela ---
 
     def _menu(self) -> Itens:
         pausado = self.monitor.pausado
         return [
-            ("Abrir console", self._abrir_console),
+            ("Abrir o Ikhnaie", self._abrir_janela),
             ("Retomar monitoramento" if pausado else "Pausar monitoramento",
              lambda: self._pausar(not pausado)),
             ("Testar popup", self._testar),
@@ -191,14 +245,13 @@ class Daemon:
             ("Encerrar", self.encerrar),
         ]
 
-    def _abrir_console(self) -> None:
-        lancador.permitir_foco()
-        if self.servidor.consoles:
-            self.servidor.publicar({"tipo": "focar"})
-        elif time.monotonic() - self._console_pedido > 5:
-            # O console leva um instante para conectar: cliques repetidos abririam vários
-            self._console_pedido = time.monotonic()
-            lancador.abrir_console()
+    def _abrir_janela(self, rota: str = "") -> None:
+        if self.janela.aberta:
+            if rota:
+                self.servidor.publicar({"tipo": "ir", "rota": rota})
+            self.janela.focar()
+        else:
+            self.janela.abrir(rota)
 
     def _mostrar(self, id_: str) -> None:
         """Reabre o popup de um card clicado na central de notificações."""
@@ -238,17 +291,19 @@ class Daemon:
             log.exception("Falha ao atrelar %s", card.chave)
             return False, f"erro inesperado ({type(e).__name__})"
         log.info("%s atrelado a você", card.chave)
-        self.central.retirar(card)  # pode ter sido atrelado pelo console
+        self.central.retirar(card)  # pode ter sido atrelado pela janela
         return True, f"{card.chave} atrelado a você."
 
     def _resolver(self, card: Card, com_contexto: bool = False) -> str:
-        """Abre a janela do Claude para o card. Devolve o motivo se não for possível."""
+        """Abre a conversa com o Claude. Devolve o motivo se não for possível."""
         if not card.id:
             return "Este é só um exemplo: não há o que resolver."
         if not os.path.isdir(self.cfg.resolver_pasta):
             return "Preencha RESOLVER_PASTA no .env com a pasta dos repositórios."
         log.info("Resolvendo %s com o Claude", card.chave)
-        lancador.abrir_resolver(card.id, card.chave, com_contexto)
+        self.conversas.iniciar(card.id, card.chave, card.resumo,
+                               resolver.fluxo(self.cfg, card.id, com_contexto))
+        self._abrir_janela(f"conversa/{card.id}")
         self.central.retirar(card)
         return ""
 
@@ -281,7 +336,7 @@ class Daemon:
             cfg = carregar()
         except (ErroConfig, OSError) as e:
             log.warning("Configuração recusada: %s", e)
-            if automatico:  # ninguém pediu, então o console pode nem estar aberto
+            if automatico:  # ninguém pediu, então a janela pode nem estar aberta
                 self._avisar(Card("O .env tem um erro", f"{e}.\n\nO Ikhnaie continua com a "
                                   "configuração anterior. Corrija e salve de novo."))
             raise PedidoRecusado(f"Nada mudou. {e}") from None
@@ -290,54 +345,111 @@ class Daemon:
         self.cfg = self.popups.cfg = cfg
         self._aplicar_nivel()
         self.monitor.configurar(cfg)
+        self._publicar()
         log.info("Configuração aplicada")
         return "Configuração aplicada."
 
     def _duracao(self) -> str:
         return str(datetime.now() - self.inicio).split(".")[0]
 
-    # --- pedidos dos consoles (cada console tem sua thread de leitura) ---
+    def _mudar_tema(self, novo: str) -> None:
+        tema.escolher(novo)
+        self._publicar()
+        self.janela.vestir()
+        threading.Thread(target=atalho.garantir, args=(tema.em_uso(),), name="atalho",
+                         daemon=True).start()
 
-    def _atender(self, cliente: ipc.Cliente, msg: dict) -> None:
-        cmd = msg.get("cmd")
-        if cmd == "entrar":
-            cliente.enviar({"tipo": "sessao", "inicio": f"{self.inicio:%d/%m/%Y às %H:%M:%S}"})
-            for m in list(self.transmissor.recentes):
-                cliente.enviar(m)
-            cliente.enviar(self._estado())
-            cliente.interativo = True
-            log.debug("Console conectado")
-            return
-        if cmd == "codigo":
-            cliente.enviar({"tipo": "resposta", "codigo": self.codigo})
-            return
-        if cmd == "mostrar":
-            self._mostrar(str(msg.get("id", "")))
-            cliente.enviar({"tipo": "resposta"})
-            return
-        if cmd == "focar":
-            cliente.enviar({"tipo": "resposta", "consoles": len(self.servidor.consoles)})
-            self.servidor.publicar({"tipo": "focar"})
-            return
-        if cmd == "erro":
-            log.error("Erro no console:\n%s", msg.get("texto"))
-            return
-        if cmd == "registrar":  # a janela do Claude não tem log próprio
-            log.info("%s", limpar(msg.get("texto")).replace("\n", " ")[:500])
-            return
-        log.debug("Pedido do console: %s", msg)
+    # --- recados de outros processos (cada um tem sua thread de leitura) ---
+
+    def _receber_recado(self, canal: ipc.Canal, msg: dict) -> None:
+        match msg.get("cmd"):
+            case "codigo":
+                canal.enviar({"codigo": self.codigo, "ocupado": any(
+                    c.estado == "trabalhando" for c in self.conversas.ativas)})
+            case "mostrar":
+                self._mostrar(str(msg.get("id", "")))
+                canal.enviar({})
+            case "janela":
+                self._abrir_janela()
+                canal.enviar({})
+            case "encerrar":
+                self.encerrar()
+            case outro:
+                log.warning("Recado desconhecido: %s", outro)
+                canal.enviar({"erro": True})
+
+    # --- pedidos da janela (cada um tem sua thread) ---
+
+    def _atender(self, pedido: dict) -> dict:
+        cmd, id_ = str(pedido.get("cmd")), str(pedido.get("id", ""))
+        log.debug("Pedido da janela: %s %s", cmd, id_)
         try:
-            texto, erro = self._executar_pedido(str(cmd), str(msg.get("id", ""))), False
+            if cmd.startswith("conversa"):
+                return self._atender_conversa(cmd, id_, pedido)
+            return {"texto": self._executar_pedido(cmd, id_, pedido)}
         except PedidoRecusado as e:
-            texto, erro = str(e), True
-        if texto:
-            cliente.enviar({"tipo": "resposta", "texto": texto, "erro": erro})
+            return {"texto": str(e), "erro": True}
 
-    def _executar_pedido(self, cmd: str, id_: str) -> str:
+    def _atender_conversa(self, cmd: str, id_: str, pedido: dict) -> dict:
+        c = self.conversas.obter(id_)
+        if not c:
+            raise PedidoRecusado("Esta conversa não existe mais.")
+        match cmd:
+            case "conversa":
+                return c.completa()
+            case "conversa_responder":
+                if not c.responder(pedido.get("pergunta"), {
+                        k: pedido[k] for k in ("botao", "texto", "campos", "imagens")
+                        if k in pedido}):
+                    raise PedidoRecusado("A mensagem não foi aceita: a conversa já avançou ou "
+                                         "uma imagem passa de 5 MB.")
+            case "conversa_pasta":
+                self._juntar_pasta(c)
+            case "conversa_tirar_pasta":
+                c.tirar_pasta(str(pedido.get("pasta")))
+            case "conversa_parar":
+                c.parar()
+            case "conversa_continuar":
+                # O card pode ter saído das colunas, mas a conversa dele continua valendo
+                if motivo := self._resolver(Card(c.titulo, id=c.id, chave=c.chave,
+                                                 resumo=c.titulo)):
+                    raise PedidoRecusado(motivo)
+            case "conversa_apagar":
+                if not self.conversas.apagar(id_):
+                    raise PedidoRecusado("Encerre a conversa antes de apagar.")
+                return {"texto": "Conversa apagada."}
+            case "conversa_link":
+                try:
+                    link = c.itens[int(pedido["item"])]["links"][int(pedido["link"])][1]
+                except (KeyError, IndexError, TypeError, ValueError):
+                    raise PedidoRecusado("Este link não existe mais.") from None
+                navegador.abrir(link, self.cfg.navegador)
+            case _:
+                raise PedidoRecusado(f"Pedido desconhecido: {cmd}")
+        return {}
+
+    def _juntar_pasta(self, c: Conversa) -> None:
+        # O caminho vem do seletor do Windows, e não da janela
+        pasta = self.janela.escolher_pasta("Pasta que o Claude pode consultar",
+                                           self.cfg.resolver_pasta)
+        if not pasta:
+            return
+        caminho = Path(pasta)
+        if not caminho.drive.endswith(":"):
+            raise PedidoRecusado("Escolha uma pasta deste PC, e não da rede.")
+        if caminho in (Path(caminho.anchor), Path.home(), Path.home().parent):
+            raise PedidoRecusado("Esta pasta é ampla demais. Escolha uma mais específica.")
+        if set("()[]{}*?!,") & set(pasta):  # mudariam o sentido da regra de só leitura
+            raise PedidoRecusado("O caminho da pasta tem ( ) [ ] { } ! ou vírgula, e por isso "
+                                 "não consigo garantir que ela fique só para leitura.")
+        c.juntar_pasta(pasta)
+        log.info("%s: pasta de contexto %s", c.chave, caminho.name)
+
+    def _executar_pedido(self, cmd: str, id_: str, pedido: dict) -> str:
         """Devolve o texto a mostrar. Vazio = o efeito já aparece na tela."""
         match cmd:
-            case "atrelar" | "abrir" | "resolver" | "resolver_contexto":
-                # O console só manda o id; o endereço vem do card que o daemon conhece
+            case "atrelar" | "abrir" | "link" | "resolver" | "resolver_contexto":
+                # A janela só manda o id; os endereços vêm do card que o daemon conhece
                 card = self.monitor.card(id_)
                 if not card:
                     raise PedidoRecusado("Este card não está mais nas colunas monitoradas.")
@@ -349,17 +461,26 @@ class Daemon:
                 if cmd.startswith("resolver"):
                     if motivo := self._resolver(card, cmd == "resolver_contexto"):
                         raise PedidoRecusado(motivo)
-                    return f"{card.chave}: veja a janela que se abriu."
-                navegador.abrir(card.permalink, self.cfg.navegador)
-                return f"{card.chave} aberto no navegador."
+                    return ""
+                n = pedido.get("link")
+                if cmd == "link" and not (isinstance(n, int) and 0 <= n < len(card.links)):
+                    raise PedidoRecusado("Este link não existe mais.")
+                navegador.abrir(card.links[n][1] if cmd == "link" else card.permalink,
+                                self.cfg.navegador)
             case "pausar" | "retomar":
                 self._pausar(cmd == "pausar")
+            case "tema":
+                if pedido.get("tema") not in tema.OPCOES:
+                    raise PedidoRecusado("Tema desconhecido.")
+                self._mudar_tema(pedido["tema"])
             case "testar":
                 self._testar()
                 return "Popup de exemplo enviado."
             case "config":
                 self._abrir_config()
                 return "As mudanças são aplicadas quando você salvar o arquivo."
+            case "uso":
+                self._consultar_uso(agora=True)
             case "recarregar":
                 return self._recarregar()
             case "logs":

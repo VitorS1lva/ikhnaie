@@ -22,8 +22,12 @@ class TestConfig(unittest.TestCase):
         c = carregar(caminhos.CONFIG_EXEMPLO)
         self.assertEqual(replace(c, boards=()), Config())
         self.assertEqual(c.boards, (Board("Suporte", ("Primeira resposta", "A Fazer")),
-                                    Board("Melhorias e estabilização", ("A Fazer",), False)))
+                                    Board("Melhorias e estabilização", ("A Fazer",), False, "verde")))
         self.assertEqual(c.pendencias, ["JIRA_SITE", "JIRA_EMAIL", "JIRA_TOKEN"])
+
+    def test_cor_do_board_tem_padrao(self):
+        c = self.ler("BOARD_1_NOME=S\nBOARD_1_COLUNAS=A\nBOARD_3_NOME=M\nBOARD_3_COLUNAS=A\n")
+        self.assertEqual([b.cor for b in c.boards], ["vermelho", "verde"])
 
     def test_formato_do_env(self):
         c = self.ler("""# comentário
@@ -41,7 +45,8 @@ POPUP_SOM=não
         for texto in ("JIRA_SITE=https://mau.com/x.atlassian.net", "JIRA_SITE=empresa",
                       "INTERVALO_SEGUNDOS=1", "POPUP_SEGUNDOS=dez", "POPUP_SOM=talvez",
                       "LOG_NIVEL=x", "NAVEGADOR=opera", "BOARD_1_NOME=Suporte",
-                      "BOARD_1_NOME=S\nBOARD_1_COLUNAS=A\nBOARD_1_ALERTA=talvez", "linha solta"):
+                      "BOARD_1_NOME=S\nBOARD_1_COLUNAS=A\nBOARD_1_ALERTA=talvez",
+                      "BOARD_1_NOME=S\nBOARD_1_COLUNAS=A\nBOARD_1_COR=rosa", "linha solta"):
             with self.subTest(texto), self.assertRaises(ErroConfig):
                 self.ler(texto)
 

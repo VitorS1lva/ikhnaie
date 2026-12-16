@@ -1,6 +1,6 @@
 import unittest
 
-from ikhnaie.card import do_jira
+from ikhnaie.card import Card, cor_da_prioridade, cor_do_dono, do_jira
 
 
 def p(*filhos):
@@ -29,6 +29,14 @@ class TestCard(unittest.TestCase):
                                     ("Responsável", "ninguém"), ("Prazo", "20/12/2026")])
         self.assertEqual(c.permalink, "https://x.atlassian.net/browse/ABC-7")
         self.assertEqual(c.texto, "")
+
+    def test_cores(self):
+        self.assertEqual([cor_do_dono(c) for c in (
+            Card("", meu=True, responsavel="Eu"), Card(""), Card("", responsavel="Bia"))],
+            ["verde", "vermelho", "amarelo"])
+        for cor, nomes in {"vermelho": ("P1 - Crítica", "p2"), "amarelo": ("P3 - Média", "P4"),
+                           "azul": ("P5", "P10", "Alta", "")}.items():
+            self.assertEqual({cor_da_prioridade(n) for n in nomes}, {cor})
 
     def test_descricao(self):
         c = card([

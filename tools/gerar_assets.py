@@ -10,19 +10,15 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 RAIZ = Path(__file__).resolve().parent.parent
 ASSETS = RAIZ / "assets"
-FUNDO = (12, 12, 12)       # mesmo fundo que o console define via OSC 11
-MARFIM = (242, 238, 228)
-PRETO = (20, 20, 20)
+BRANCO, AZUL, PRETO = (255, 255, 255), (0x01, 0x15, 0x86), (0, 0, 0)
+# Símbolo, fundo e borda do ícone do programa em cada tema
+TEMAS = {"claro": (AZUL, BRANCO, (0xB9, 0xC0, 0xE0)), "escuro": (BRANCO, PRETO, (0x3A, 0x3A, 0x3A))}
 LIMIAR = 128
-DOURADO = (190, 166, 120)
-CINZA = (138, 132, 122)
-ESCALA_CABECALHO = 0.95  # parte da altura ocupada pela logo; o resto é respiro embaixo
-FONTE = "C:/Windows/Fonts/candaral.ttf"  # Candara Light
-NOME, SUBTITULO = "IKHNAIE", "RESOLUÇÃO DE PROBLEMAS"
+LADOS = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 
 Ponto = tuple[float, float]
 
@@ -141,75 +137,61 @@ def quadrado(formas, lado: int, cor) -> Image.Image:
     return tela
 
 
-def largura_texto(fonte, texto: str, espaco: float) -> float:
-    return sum(map(fonte.getlength, texto)) + fonte.size * espaco * (len(texto) - 1)
+def placa(formas, n: int, cor, fundo, borda) -> Image.Image:
+    """Ícone do programa: o símbolo sobre um quadrado arredondado."""
+    ss = 8
+    tela = Image.new("RGBA", (n, n))
+    for folga, tinta in ((0, borda), (max(1, n // 64), fundo)):
+        forma = Image.new("L", (n * ss, n * ss))
+        ImageDraw.Draw(forma).rounded_rectangle(
+            [folga * ss, folga * ss, (n - folga) * ss - 1, (n - folga) * ss - 1],
+            (n * 0.2 - folga) * ss, fill=255)
+        tela.alpha_composite(colorir(forma.resize((n, n), Image.Resampling.BOX), tinta))
+    margem = round(n * 0.1)
+    tela.alpha_composite(quadrado(formas, n - 2 * margem, cor), (margem, margem))
+    return tela
 
 
-def escrever(d, x: float, y: float, texto: str, fonte, espaco: float, cor) -> None:
-    for letra in texto:
-        d.text((x, y), letra, font=fonte, fill=cor, anchor="ls")
-        x += fonte.getlength(letra) + fonte.size * espaco
+# A grega: cada gancho se encaixa no seguinte. Pontos em (coluna, linha) de uma grade em
+# que o traço ocupa meia casa; o gancho se repete a cada 4 colunas.
+GANCHO = ((1, 1), (0, 1), (0, 3), (3, 3), (3, 0), (6, 0), (6, 2), (5, 2))
+GANCHOS_NO_ANEL = 25
 
 
-def cabecalho(formas, linhas: int) -> Image.Image:
-    """Estátua, nome, traço e subtítulo. No Sixel, cada célula vale 10x20 px."""
-    h, ss = round(linhas * 20 * ESCALA_CABECALHO), 4
-    H = h * ss
-    estatua = mascara(formas, h)
-    titulo = ImageFont.truetype(FONTE, round(H * 0.38))
-    sub = ImageFont.truetype(FONTE, round(H * 0.08))
-    com_sub = linhas >= 9  # menor que isso o subtítulo ficaria ilegível
-    x = estatua.width * ss + H * 0.17
-    total = x + largura_texto(titulo, NOME, 0.16) + H * 0.02
-    w = math.ceil(total / ss / 10) * 10  # colunas inteiras
-    tela = Image.new("RGB", (w * ss, H), FUNDO)
-    d = ImageDraw.Draw(tela)
-    base = H * (0.58 if com_sub else 0.645)
-    escrever(d, x, base, NOME, titulo, 0.16, MARFIM)
-    if com_sub:
-        y = base + H * 0.105
-        d.rectangle([x + H * 0.02, y, x + H * 0.25, y + max(H * 0.009, ss)], fill=DOURADO)
-        escrever(d, x + H * 0.02, base + H * 0.25, SUBTITULO, sub, 0.2, CINZA)
-    tela = tela.resize((w, h), Image.Resampling.LANCZOS)
-    tela.paste(Image.new("RGB", estatua.size, MARFIM), mask=estatua)
-    inteira = Image.new("RGB", (w, linhas * 20), FUNDO)
-    inteira.paste(tela)
-    return inteira
+def grega_em_faixa(cor: str, repeticoes: int) -> str:
+    """Faixa reta. Com uma repetição serve de ladrilho."""
+    partes = "".join("M" + "L".join(f"{(x + 4 * n) * 4 + 1} {y * 4 + 1}" for x, y in GANCHO)
+                     for n in range(-2, repeticoes + 1))
+    largura = 16 * repeticoes
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{largura}" height="14" '
+            f'viewBox="0 0 {largura} 14"><path fill="none" stroke="{cor}" stroke-width="2" '
+            f'stroke-linecap="square" d="{partes}"/></svg>\n')
 
 
-def sixel(img: Image.Image) -> str:
-    """Codifica em Sixel; os pixels da cor de fundo ficam transparentes."""
-    w, h = img.size
-    paleta = img.quantize(128, dither=Image.Dither.NONE)
-    cores = paleta.getpalette()
-    dados = paleta.tobytes()
-    total = max(dados) + 1
-    fundo = min(range(total), key=lambda n: sum(abs(a - b) for a, b in
-                                                zip(cores[n * 3:n * 3 + 3], FUNDO)))
-    partes = [f'\x1bP0;1;0q"1;1;{w};{h}']
-    for n in range(total):
-        rgb = (round(v * 100 / 255) for v in cores[n * 3:n * 3 + 3])
-        partes.append(f"#{n};2;" + ";".join(map(str, rgb)))
-    for y0 in range(0, h, 6):
-        bits: dict[int, bytearray] = {}
-        for dy in range(min(6, h - y0)):
-            for x, n in enumerate(dados[(y0 + dy) * w:(y0 + dy + 1) * w]):
-                if n != fundo:
-                    bits.setdefault(n, bytearray(w))[x] |= 1 << dy
-        faixas = []
-        for n, faixa in bits.items():
-            out, i, fim = [f"#{n}"], 0, len(faixa.rstrip(b"\0"))
-            while i < fim:
-                j = i
-                while j < fim and faixa[j] == faixa[i]:
-                    j += 1
-                ch = chr(63 + faixa[i])
-                out.append(f"!{j - i}{ch}" if j - i > 3 else ch * (j - i))
-                i = j
-            faixas.append("".join(out))
-        partes.append("$".join(faixas) + "-")
-    partes.append("\x1b\\")
-    return "".join(partes)
+def grega_em_anel(raio: float) -> str:
+    """Traçado do anel com centro em 0,0. `raio` é o externo."""
+    passo = 2 * math.pi / GANCHOS_NO_ANEL / 4
+    # O lado da casa é o mesmo nos dois sentidos, medido no meio da faixa
+    casa = raio * passo / (1 + 1.75 * passo)
+    partes = []
+    for n in range(GANCHOS_NO_ANEL):
+        anterior = None
+        for x, y in GANCHO:
+            a, r = (x + 4 * n) * passo - math.pi / 2, raio - casa * (y + 0.25)
+            px, py = r * math.cos(a), r * math.sin(a)
+            if anterior is None:
+                partes.append(f"M{px:.2f} {py:.2f}")
+            elif anterior[1] == y:
+                partes.append(f"A{r:.2f} {r:.2f} 0 0 {int(x > anterior[0])} {px:.2f} {py:.2f}")
+            else:
+                partes.append(f"L{px:.2f} {py:.2f}")
+            anterior = x, y
+    return (f'<path fill="none" stroke="COR" stroke-width="{casa / 2:.2f}" '
+            f'stroke-linecap="square" d="{"".join(partes)}"/>')
+
+
+def salvar_ico(nome: str, imgs: list[Image.Image]) -> None:
+    imgs[-1].save(ASSETS / f"{nome}.ico", sizes=[i.size for i in imgs], append_images=imgs[:-1])
 
 
 def main() -> None:
@@ -220,47 +202,36 @@ def main() -> None:
     xs = [x for f in formas for x, _ in f]
     ys = [y for f in formas for _, y in f]
     caminho = "".join("M" + "L".join(f"{x:.2f} {y:.2f}" for x, y in f) + "Z" for f in formas)
-    for nome, cor in (("ikhnaie", PRETO), ("ikhnaie-claro", MARFIM)):  # o README usa os dois
+    anel = grega_em_anel(500)
+    for nome, cor in (("ikhnaie", AZUL), ("ikhnaie-claro", BRANCO)):  # o README usa os dois
+        hexa = "#" + bytes(cor).hex()
+        sufixo = nome.removeprefix("ikhnaie")
+        (ASSETS / f"faixa{sufixo}.svg").write_text(grega_em_faixa(hexa, 50), encoding="utf-8")
+        esc = 590 / (max(ys) - min(ys))
+        cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+        (ASSETS / f"medalhao{sufixo}.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-500 -500 1000 1000">'
+            + anel.replace("COR", hexa) + f'<path fill="{hexa}" fill-rule="evenodd" '
+            f'transform="scale({esc:.4f}) translate({-cx:.2f} {-cy:.2f})" d="{caminho}"/></svg>\n',
+            encoding="utf-8")
         (ASSETS / f"{nome}.svg").write_text(
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{min(xs):.2f} {min(ys):.2f} '
             f'{max(xs) - min(xs):.2f} {max(ys) - min(ys):.2f}">'
             f'<path fill="#{bytes(cor).hex()}" fill-rule="evenodd" d="{caminho}"/></svg>\n',
             encoding="utf-8")
 
-    lados = (16, 20, 24, 32, 40, 48, 64, 128, 256)
-    for nome, cor in (("claro", MARFIM), ("escuro", PRETO)):
-        imgs = [quadrado(formas, n, cor) for n in lados]
-        imgs[-1].save(ASSETS / f"ikhnaie-{nome}.ico", sizes=[(n, n) for n in lados],
-                      append_images=imgs[:-1])
-    for pct in (100, 125, 150, 175, 200, 250, 300):  # popup nítido em qualquer escala
-        quadrado(formas, round(32 * pct / 100), MARFIM).save(ASSETS / f"popup-{pct}.png")
+    for nome, cor in (("azul", AZUL), ("branco", BRANCO)):  # barra de tarefas clara e escura
+        salvar_ico(f"bandeja-{nome}", [quadrado(formas, n, cor) for n in LADOS])
+    for tema, (cor, fundo, borda) in TEMAS.items():
+        salvar_ico(f"app-{tema}", [placa(formas, n, cor, fundo, borda) for n in LADOS])
+        for pct in (100, 125, 150, 175, 200, 250, 300):  # popup nítido em qualquer escala
+            quadrado(formas, round(32 * pct / 100), cor).save(ASSETS / f"popup-{tema}-{pct}.png")
 
     # A central de notificações pode ser clara ou escura: o ícone leva o próprio fundo
-    icone = Image.new("RGB", (256, 256), FUNDO)
-    simbolo = quadrado(formas, 200, MARFIM)
+    icone = Image.new("RGB", (256, 256), BRANCO)
+    simbolo = quadrado(formas, 200, AZUL)
     icone.paste(simbolo, (28, 28), simbolo)
     icone.save(ASSETS / "notificacao.png")
-
-    # Ícone do atalho: com fundo próprio, aparece em áreas de trabalho claras e escuras
-    imgs = []
-    for n in lados:
-        forma = Image.new("L", (n * 8, n * 8))
-        ImageDraw.Draw(forma).rounded_rectangle([0, 0, n * 8 - 1, n * 8 - 1], n * 8 * 0.2, fill=255)
-        tela = colorir(forma.resize((n, n), Image.Resampling.BOX), FUNDO)
-        margem = round(n * 0.08)
-        tela.alpha_composite(quadrado(formas, n - 2 * margem, MARFIM), (margem, margem))
-        imgs.append(tela)
-    imgs[-1].save(ASSETS / "ikhnaie.ico", sizes=[(n, n) for n in lados], append_images=imgs[:-1])
-
-    for velho in ASSETS.glob("cabecalho-*.six"):
-        velho.unlink()
-    for linhas in (15, 11, 6):
-        img = cabecalho(formas, linhas)
-        # O console lê as dimensões, em células, do próprio nome do arquivo
-        (ASSETS / f"cabecalho-{img.width // 10}x{linhas}.six").write_text(sixel(img),
-                                                                          encoding="ascii")
-        if linhas == 15:
-            img.save(ASSETS / "cabecalho.png")
 
 
 if __name__ == "__main__":

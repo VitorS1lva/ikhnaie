@@ -118,9 +118,9 @@ class Bandeja(threading.Thread):
             user32.DispatchMessageW(ctypes.byref(msg))
 
     def _trocar_icone(self) -> None:
-        nome = "escuro" if _barra_clara() else "claro"
+        nome = "azul" if _barra_clara() else "branco"
         lado = user32.GetSystemMetrics(49)  # SM_CXSMICON, já na escala da tela
-        novo = user32.LoadImageW(None, str(caminhos.ASSETS / f"ikhnaie-{nome}.ico"), 1,
+        novo = user32.LoadImageW(None, str(caminhos.ASSETS / f"bandeja-{nome}.ico"), 1,
                                  lado, lado, 0x10)
         antigo, self._icone = self._icone, novo
         self._notificar()

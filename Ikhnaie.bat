@@ -1,5 +1,5 @@
 @echo off
-rem Inicia o Ikhnaie. Se ele ja estiver rodando, traz o console para a frente.
+rem Inicia o Ikhnaie. Se ele ja estiver rodando, traz a janela para a frente.
 cd /d "%~dp0"
 py -3 -c "import sys; sys.exit(sys.version_info < (3, 11))" 2>nul
 if errorlevel 1 (

@@ -1,4 +1,4 @@
-"""Conversa entre o daemon e os consoles: JSON por um named pipe local.
+"""Recados de outros processos ao daemon (Ikhnaie.bat, notificações): JSON por um named pipe.
 
 O pipe exige uma chave aleatória gravada em data/ipc.key. As mensagens são JSON
 (e não pickle) para que receber dados nunca execute código.
@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import queue
 import secrets
 import threading
 from multiprocessing import AuthenticationError
@@ -53,34 +52,9 @@ def conectar() -> Canal:
     return Canal(Client(ENDERECO, "AF_PIPE", authkey=_chave(criar=False)))
 
 
-class Cliente:
-    """Lado do daemon de um console conectado. Nunca bloqueia quem publica."""
-
-    def __init__(self, canal: Canal) -> None:
-        self.canal = canal
-        self.interativo = False
-        self._fila: queue.Queue[dict | None] = queue.Queue(maxsize=1000)
-        threading.Thread(target=self._escrever, name="ipc-escrita", daemon=True).start()
-
-    def enviar(self, msg: dict | None) -> None:
-        try:
-            self._fila.put_nowait(msg)
-        except queue.Full:
-            pass  # console travado: perde eventos na tela, mas o log em arquivo é completo
-
-    def _escrever(self) -> None:
-        while (msg := self._fila.get()) is not None:
-            try:
-                self.canal.enviar(msg)
-            except (OSError, ValueError):
-                return
-
-
 class Servidor:
-    def __init__(self, atender: Callable[[Cliente, dict], None]) -> None:
+    def __init__(self, atender: Callable[[Canal, dict], None]) -> None:
         self._atender = atender
-        self._trava = threading.Lock()
-        self._clientes: list[Cliente] = []
         chave = _chave(criar=True)
         try:
             self._listener = Listener(ENDERECO, "AF_PIPE", authkey=chave)
@@ -89,15 +63,6 @@ class Servidor:
 
     def iniciar(self) -> None:
         threading.Thread(target=self._aceitar, name="ipc", daemon=True).start()
-
-    @property
-    def consoles(self) -> list[Cliente]:
-        with self._trava:
-            return [c for c in self._clientes if c.interativo]
-
-    def publicar(self, msg: dict) -> None:
-        for c in self.consoles:
-            c.enviar(msg)
 
     def _aceitar(self) -> None:
         while True:
@@ -111,23 +76,18 @@ class Servidor:
                              daemon=True).start()
 
     def _ler(self, conexao: Connection) -> None:
-        cliente = Cliente(Canal(conexao))
-        with self._trava:
-            self._clientes.append(cliente)
+        canal = Canal(conexao)
         try:
             while True:
-                msg = cliente.canal.receber()
+                msg = canal.receber()
                 try:
-                    self._atender(cliente, msg)
+                    self._atender(canal, msg)
+                except OSError:
+                    raise
                 except Exception:
                     log.exception("Falha ao executar o comando %r", msg.get("cmd"))
-                    cliente.enviar({"tipo": "resposta",
-                                    "erro": True,
-                                    "texto": "O comando falhou. Detalhes no log da sessão."})
+                    canal.enviar({"erro": True})
         except (EOFError, OSError, ValueError):
-            pass  # console fechado
+            pass  # o outro lado terminou
         finally:
-            with self._trava:
-                self._clientes.remove(cliente)
-            cliente.enviar(None)
-            cliente.canal.fechar()
+            canal.fechar()

@@ -9,6 +9,9 @@ from pathlib import Path
 from . import caminhos, registro
 
 
+CORES = ("vermelho", "verde", "amarelo", "azul")
+
+
 class ErroConfig(Exception):
     """Problema no .env, com mensagem pronta para o usuário."""
 
@@ -17,7 +20,8 @@ class ErroConfig(Exception):
 class Board:
     nome: str
     colunas: tuple[str, ...]
-    alerta: bool = True  # False = aparece só no console
+    alerta: bool = True  # False = aparece só na janela
+    cor: str = "vermelho"
 
 
 @dataclass(frozen=True)
@@ -130,12 +134,15 @@ def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
 
     boards = []
     numeros = sorted(int(m[1]) for c in env if (m := re.fullmatch(r"BOARD_(\d+)_NOME", c)))
-    for n in numeros:
+    for i, n in enumerate(numeros):
         if nome := env[f"BOARD_{n}_NOME"]:
             colunas = _lista(env.get(f"BOARD_{n}_COLUNAS", ""))
             if not colunas:
                 raise ErroConfig(f"BOARD_{n}_COLUNAS: informe ao menos uma coluna")
-            boards.append(Board(nome, colunas, sim_ou_nao(f"BOARD_{n}_ALERTA")))
+            cor = (env.get(f"BOARD_{n}_COR") or CORES[i % len(CORES)]).lower()
+            if cor not in CORES:
+                raise ErroConfig(f"BOARD_{n}_COR: use uma destas: {', '.join(CORES)}")
+            boards.append(Board(nome, colunas, sim_ou_nao(f"BOARD_{n}_ALERTA"), cor))
 
     navegador = (env.get("NAVEGADOR") or "chrome").lower().replace("padrao", "padrão")
     if navegador not in ("chrome", "padrão"):

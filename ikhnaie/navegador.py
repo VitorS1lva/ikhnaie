@@ -12,7 +12,7 @@ log = registro.obter("navegador")
 
 
 def _chrome() -> str | None:
-    """Caminho registrado pelo instalador do Chrome (por usuário ou para todos)."""
+    """Caminho registrado pelo instalador (por usuário ou para todos)."""
     chave = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe"
     for raiz in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
         try:

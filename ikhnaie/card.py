@@ -33,6 +33,16 @@ class Card:
     lembrete: bool = False
 
 
+def cor_do_dono(card: Card) -> str:
+    """Verde = seu, vermelho = de ninguém, amarelo = de outra pessoa monitorada."""
+    return "verde" if card.meu else "amarelo" if card.responsavel else "vermelho"
+
+
+def cor_da_prioridade(prioridade: str) -> str:
+    n = re.match(r"P([1-4])\b", prioridade, re.IGNORECASE)
+    return "azul" if not n else "vermelho" if n[1] in "12" else "amarelo"
+
+
 def url_segura(url: object) -> bool:
     return isinstance(url, str) and url.lower().startswith(("https://", "http://"))
 

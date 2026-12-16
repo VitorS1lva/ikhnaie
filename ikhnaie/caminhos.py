@@ -2,10 +2,15 @@
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
+UI = Path(__file__).resolve().parent / "ui"
 ASSETS = RAIZ / "assets"
 LOGS = RAIZ / "logs"
 DADOS = RAIZ / "data"
 CONFIG = RAIZ / ".env"
 CONFIG_EXEMPLO = RAIZ / ".env.example"
 ESTADO = DADOS / "estado.json"
+PREFERENCIAS = DADOS / "preferencias.json"
+CONVERSAS = DADOS / "conversas"
+PERFIL = DADOS / "webview"
+POSICAO = DADOS / "janela.json"
 CHAVE_IPC = DADOS / "ipc.key"

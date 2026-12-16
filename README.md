@@ -1,52 +1,74 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/ikhnaie-claro.svg">
-  <img src="assets/ikhnaie.svg" alt="Logo do Ikhnaie" width="200">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/medalhao-claro.svg">
+  <img src="assets/medalhao.svg" alt="Medalhão do Ikhnaie: uma estátua grega dentro de um anel de gregas" width="260">
 </picture>
 
-# I K H N A I E
+# Ι Κ Η Ν Α Ι Ε
 
-**Fica de olho nos seus boards do Jira, avisa de cada card novo e deixa você pegar o card ali mesmo, no popup.**
+**Ikhnaie: fica de olho nos seus boards do Jira, avisa de cada card novo e ajuda você a resolvê-lo.**
 
-![Windows](https://img.shields.io/badge/Windows-11-0078D6?style=for-the-badge&logo=windows&logoColor=white)
-![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![Jira](https://img.shields.io/badge/Jira-Cloud-BEA678?style=for-the-badge&logo=jira&logoColor=white)
-![Sem dependências](https://img.shields.io/badge/Depend%C3%AAncias-nenhuma-2EA043?style=for-the-badge)
+![Versão 1.0.5](https://img.shields.io/badge/vers%C3%A3o-1.0.5-011586?style=flat-square&labelColor=white)
+![Windows 11](https://img.shields.io/badge/Windows-11-011586?style=flat-square&labelColor=white)
+![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-011586?style=flat-square&labelColor=white)
+![Jira Cloud](https://img.shields.io/badge/Jira-Cloud-011586?style=flat-square&labelColor=white)
+![Sem dependências](https://img.shields.io/badge/depend%C3%AAncias-nenhuma-011586?style=flat-square&labelColor=white)
 
-[Instalação](#-instalação) •
-[Como usar](#-como-usar) •
-[Popups](#-popups) •
-[Resolver](#-resolver-com-o-claude) •
-[Configuração](#%EF%B8%8F-configuração) •
-[Arquivos](#-arquivos)
+[Α Instalação](#instalacao) · [Β Como usar](#usar) · [Γ Popups](#popups) · [Δ Resolver](#resolver) · [Ε Como funciona](#funciona) · [Ζ Configuração](#configuracao) · [Η Arquivos](#arquivos) · [Θ Problemas comuns](#problemas)
 
 </div>
 
----
+<div align="center">
 
-## ✨ O que é esta ferramenta e para quê foi criada?
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/faixa-claro.svg">
+  <img src="assets/faixa.svg" alt="" width="100%">
+</picture>
+
+</div>
+
+## O que é e para que foi criado
 
 O Ikhnaie é um programa de resolução de problemas que roda em segundo plano no Windows. Ele foi criado para uso pessoal, com o objetivo de não deixar nenhum card passar despercebido: em vez de abrir o Jira toda hora para ver se chegou algo, você é avisado e decide na hora o que fazer.
 
 O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 
-## ✨ O que ele faz
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/telas/board-escuro.png">
+  <img src="assets/telas/board-claro.png" alt="Board de exemplo, com os cards por coluna e as cores de dono e prioridade" width="860">
+</picture>
+
+</div>
 
 | | |
 |---|---|
-| 🔔 **Avisa na hora** | Um popup mostra o card novo com coluna, prioridade, responsável e descrição, sem roubar o foco da janela em uso |
-| 🙋 **Pega o card no popup** | Um clique em **Atrelar a mim** coloca você como responsável no Jira |
-| 🤖 **Resolve com o Claude** | O Claude lê o card e os seus repositórios, propõe um plano e, se você aprovar, faz a mudança em uma branch nova |
-| ⏰ **Lembra de novo** | Se o card continuar sem você pegar, o aviso se repete a cada 30 minutos |
-| 📋 **Boards no console** | Um menu lista os cards de cada board: os seus, os sem responsável e os de quem você escolher |
-| 🏛️ **Discreto** | Fica na bandeja do Windows. O console pode ser fechado sem interromper nada |
-| 📝 **Tudo registrado** | Cada sessão tem um log com os cards, as suas escolhas e os erros |
+| **Avisa na hora** | Um popup mostra o card novo com coluna, prioridade, responsável e descrição, sem roubar o foco da janela em uso |
+| **Pega o card no popup** | Um clique em **Atrelar a mim** coloca você como responsável no Jira |
+| **Resolve com o Claude** | Uma conversa em que o Claude lê o card e os seus repositórios, propõe um plano e, se você aprovar, faz a mudança em uma branch nova |
+| **Lembra de novo** | Se o card continuar sem você pegar, o aviso se repete a cada 30 minutos |
+| **Mostra de quem é** | Cores para o dono, a prioridade e o board de cada card |
+| **Tema claro e escuro** | Branco e azul ou preto e branco, na janela, nos popups e no ícone |
+| **Discreto** | Fica na bandeja do Windows. A janela pode ser fechada sem interromper nada |
+| **Tudo registrado** | Cada sessão tem um log com os cards, as suas escolhas e os erros |
 
-## 🚀 Instalação
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/faixa-claro.svg">
+  <img src="assets/faixa.svg" alt="" width="100%">
+</picture>
+
+</div>
+
+<a id="instalacao"></a>
+
+## Α · Instalação
 
 > [!NOTE]
-> Requer Windows 11, Python 3.11 ou mais novo e uma conta no Jira Cloud (endereços `.atlassian.net`). Não há pacotes para instalar.
+> Requer Windows 11, Python 3.11 ou mais novo e uma conta no Jira Cloud (endereços `.atlassian.net`). Não há pacotes para instalar. A janela usa o WebView2, que já vem no Windows 11.
 
 1. Instale o Python, se ainda não tiver:
    ```powershell
@@ -54,24 +76,51 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
    ```
 2. Crie um token em [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens): clique em **Create API token** (a opção sem escopos) e copie o token.
 3. Dê dois cliques em **`Ikhnaie.bat`**. Na primeira vez, ele cria o arquivo `.env` e o atalho **`Ikhnaie`**, com o ícone da estátua. O atalho abre o programa como o `.bat` e pode ser copiado para a área de trabalho. Para deixá-lo na barra de tarefas, clique com o botão direito no ícone da janela aberta e escolha **Fixar na barra de tarefas**.
-4. No menu, escolha **Opções > Abrir configuração** e preencha `JIRA_SITE`, `JIRA_EMAIL` e `JIRA_TOKEN`.
-5. Salve. Em alguns segundos deve aparecer `Conectado ao Jira como` e o seu nome.
+4. Na janela, clique em **Abrir configuração** e preencha `JIRA_SITE`, `JIRA_EMAIL` e `JIRA_TOKEN`.
+5. Salve. Em alguns segundos os seus boards aparecem na janela.
 
 > [!TIP]
 > O token fica só no `.env`, que **não vai para o git**, e nunca é gravado nos logs. Ele dá o mesmo acesso que você tem no Jira e tem validade: quando expirar, o Ikhnaie avisa com um popup e basta criar outro.
 
-## 🎯 Como usar
+<div align="center">
 
-Abra o **`Ikhnaie.bat`** e escolha o board. Aparecem os cards das colunas monitoradas que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Ao abrir um card, você vê os detalhes e pode atrelá-lo a você, abri-lo no Jira ou resolvê-lo com o Claude.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/faixa-claro.svg">
+  <img src="assets/faixa.svg" alt="" width="100%">
+</picture>
 
-| Tecla | O que faz |
-|---|---|
-| `1` a `9` | Abre a opção com esse número. **Atrelar a mim**, **Resolver** e **Encerrar** ainda pedem `Enter` |
-| `↑` `↓` | Escolhe uma opção |
-| `Enter` | Confirma a opção escolhida |
-| `Esc` | Volta para a tela anterior |
+</div>
 
-### 🔔 Popups
+<a id="usar"></a>
+
+## Β · Como usar
+
+Abra o **`Ikhnaie.bat`** ou o atalho. À esquerda ficam os boards e as conversas com o Claude. Cada board mostra, por coluna, os cards que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Clique em um card para ver os detalhes, atrelá-lo a você, abri-lo no Jira ou resolvê-lo com o Claude.
+
+As cores dizem em que pé está cada card:
+
+| | Verde | Vermelho | Amarelo | Azul |
+|---|---|---|---|---|
+| **Dono** | Você | Ninguém | Alguém de `OUTROS_RESPONSAVEIS` | |
+| **Prioridade** | | P1 e P2 | P3 e P4 | Qualquer outra |
+| **Board** | `BOARD_2` | `BOARD_1` | | |
+
+As cores dos boards podem ser trocadas no `.env`.
+
+Em **Ajustes** você troca o tema (claro, escuro ou igual ao Windows), pausa o monitoramento, testa o popup, abre a configuração e vê o que aconteceu na sessão. O botão ao lado de **Ajustes** alterna entre claro e escuro.
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/faixa-claro.svg">
+  <img src="assets/faixa.svg" alt="" width="100%">
+</picture>
+
+</div>
+
+<a id="popups"></a>
+
+## Γ · Popups
 
 Um card gera popup quando:
 
@@ -81,7 +130,7 @@ Um card gera popup quando:
 | Botão | O que faz |
 |---|---|
 | **Atrelar a mim** | Coloca você como responsável no Jira. Se outra pessoa já tiver pegado o card, nada muda e o popup avisa |
-| **Resolver sem atrelar a mim** | Abre a janela do Claude para o card, sem mudar o responsável. Veja [abaixo](#-resolver-com-o-claude) |
+| **Resolver sem atrelar a mim** | Abre a conversa com o Claude para o card, sem mudar o responsável. Veja [abaixo](#resolver) |
 | **Resolver dando contexto ao Claude** | Igual ao anterior, mas antes você conta o que acha que é |
 | **Não fazer nada** | Fecha o popup. É escolhido sozinho quando o contador de 40 segundos chega a zero, e o card vai para a central de notificações |
 | **Abrir no Jira** | Abre o card no Chrome, mesmo que ele não seja o seu navegador padrão |
@@ -92,34 +141,70 @@ Se o tempo acabar sem você tocar no popup, o card fica guardado na **central de
 > [!NOTE]
 > Na primeira execução, os cards que já estavam nos boards não geram popup na hora, só o lembrete. Os que chegarem com o Ikhnaie desligado ou pausado aparecem quando ele voltar, se ainda estiverem lá. Comentários e edições não geram popup.
 
-### 🤖 Resolver com o Claude
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/faixa-claro.svg">
+  <img src="assets/faixa.svg" alt="" width="100%">
+</picture>
+
+</div>
+
+<a id="resolver"></a>
+
+## Δ · Resolver com o Claude
 
 Usa o [Claude Code](https://claude.com/claude-code) instalado no seu PC, com a sua assinatura. Para ligar, entre na sua conta com `claude auth login` e preencha `RESOLVER_PASTA` no `.env` com a pasta onde estão os repositórios.
 
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/telas/conversa-escuro.png">
+  <img src="assets/telas/conversa-claro.png" alt="Conversa de exemplo, com a explicação do Claude, as alterações no código e as opções de envio" width="860">
+</picture>
+
+</div>
+
+Cada card tem a sua conversa, e todo o processo acontece nela:
+
 1. **Atualização:** busca as novidades de cada repositório e faz pull nos que estão limpos. Os que têm alterações suas ficam como estão.
 2. **Plano:** o Claude lê o card, os comentários e o código, sem alterar nada, e mostra diagnóstico, passos, riscos e dúvidas.
-3. **Sua decisão:** aprove, peça ajustes ou cancele.
+3. **Sua decisão:** aprove, encerre ou escreva o que mudar.
 4. **Branches:** para cada repositório que muda, você escolhe a branch de base e a branch nova do push.
 5. **Execução:** o Claude altera uma cópia separada, criada ao lado do repositório (`<repositório>-<card>-ikhnaie`).
-6. **Revisão:** veja as alterações e escolha entre push, push com merge em outra branch, continuar a conversa com o Claude, guardar ou descartar.
+6. **Revisão:** veja as alterações, peça mudanças e escolha entre enviar para o GitHub (com merge opcional em outra branch), testar no terminal, guardar ou descartar.
+
+`Enter` envia a mensagem e `Shift` + `Enter` quebra a linha. O botão de parar interrompe o Claude, e a conversa continua de onde estava. Você pode fechar a janela enquanto ele trabalha: o botão na barra de tarefas pisca quando ele espera você, e a conversa fica na lista.
+
+> [!WARNING]
+> Encerrar o Ikhnaie interrompe o Claude. O que já foi alterado continua na cópia, e **Continuar este card** retoma dela.
 
 > [!IMPORTANT]
 > Nada vai para o GitHub sem você confirmar. `main`, `master`, `stg`, `dev` e a branch padrão do repositório nunca recebem push direto: nesses casos, o Ikhnaie abre a página do PR.
 
 > [!NOTE]
-> O card e os trechos de código lidos são enviados ao Claude pela sua conta. Ele não roda comandos nessa etapa, então os testes ficam com você ou com a opção **Conversar com o Claude**, que pede permissão antes de cada comando. Arquivos `.env` e chaves não são lidos, e os anexos do card também não.
+> O card e os trechos de código lidos são enviados ao Claude pela sua conta. Ele não roda comandos nessa etapa, então os testes ficam com você ou com a opção **Testar no terminal**, que pede permissão antes de cada comando. Arquivos `.env` e chaves não são lidos, e os anexos do card também não.
 
-#### Dando contexto
+### Imagens, pastas e uso
 
-Escolha **Resolver com o Claude dando contexto** no console, ou **Resolver dando contexto ao Claude** no popup, quando você já tem uma ideia do problema. Antes do plano, a janela pede que você conte o que sabe: escreva ou cole o texto e aperte `Enter` em uma linha vazia. O Claude começa a investigação por aí e diz, no diagnóstico, se o código confirma ou contradiz a sua hipótese.
+| | |
+|---|---|
+| **Imagem** | Cole com `Ctrl` + `V`, arraste para a conversa ou use o botão. Até 5 por mensagem |
+| **Pasta** | Dá ao Claude acesso a uma pasta do seu PC, além dos repositórios. Ele pode ler, mas não alterar. Vale para a conversa toda, até você tirar |
+| **Contexto da conversa** | O círculo ao lado do botão de enviar mostra quanto da memória do Claude a conversa ocupa |
+| **Uso da assinatura** | As barras no menu lateral mostram o uso da sessão de 5 horas e o da semana. Passe o mouse para ver quando renovam e clique para atualizar. A consulta não gasta uso |
 
-### 🗂️ Bandeja
+### Dando contexto
+
+Escolha **Resolver dando contexto**, na janela ou no popup, quando você já tem uma ideia do problema. Antes do plano, a conversa pergunta o que você sabe. O Claude começa a investigação por aí e diz, no diagnóstico, se o código confirma ou contradiz a sua hipótese.
+
+### Bandeja
 
 O Ikhnaie roda em segundo plano, com o símbolo na bandeja (na setinha de ícones ocultos):
 
 | Opção | O que faz |
 |---|---|
-| **Abrir console** | Abre ou traz para a frente a janela do console (ou clique no ícone) |
+| **Abrir o Ikhnaie** | Abre ou traz para a frente a janela (ou clique no ícone) |
 | **Pausar monitoramento** | Interrompe as consultas ao Jira até você retomar |
 | **Testar popup** | Mostra um popup de exemplo, que não altera nada no Jira |
 | **Abrir configuração** | Abre o `.env` |
@@ -127,24 +212,49 @@ O Ikhnaie roda em segundo plano, com o símbolo na bandeja (na setinha de ícone
 | **Encerrar** | Encerra o Ikhnaie |
 
 > [!IMPORTANT]
-> Fechar o console no X **não** encerra o programa. Para encerrar, use o **Encerrar** da bandeja, **Opções > Encerrar o Ikhnaie** no console ou:
+> Fechar a janela no X **não** encerra o programa. Para encerrar, use o **Encerrar** da bandeja, **Ajustes > Encerrar o Ikhnaie** ou:
 > ```powershell
 > .\Ikhnaie.bat encerrar
 > ```
 
-## 🧩 Como funciona
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/faixa-claro.svg">
+  <img src="assets/faixa.svg" alt="" width="100%">
+</picture>
+
+</div>
+
+<a id="funciona"></a>
+
+## Ε · Como funciona
 
 ```
-Ikhnaie.bat ─► console (menus) ◄──► daemon (fundo) ◄──► Jira
-                                      │
-                                      ├──► popups
-                                      ├──► bandeja
-                                      └──► logs
+Ikhnaie.bat ─► daemon (fundo) ◄──► Jira
+                  │
+                  ├──► janela (boards, conversas e ajustes)
+                  ├──► popups e bandeja
+                  ├──► Claude Code
+                  └──► logs
 ```
 
 O daemon consulta os boards a cada 30 segundos e compara com a consulta anterior, por isso um card novo pode levar até esse tempo para aparecer. A única coisa que ele altera no Jira é o responsável do card, e só quando você escolhe **Atrelar a mim**.
 
-## ⚙️ Configuração
+A janela é atendida pelo próprio Ikhnaie, em um endereço que só existe no seu PC e só abre com um código de uso único. Ela não carrega nada da internet.
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/faixa-claro.svg">
+  <img src="assets/faixa.svg" alt="" width="100%">
+</picture>
+
+</div>
+
+<a id="configuracao"></a>
+
+## Ζ · Configuração
 
 Tudo fica no `.env`, criado a partir do [`.env.example`](.env.example). As mudanças são aplicadas sozinhas ao salvar. Se houver um erro no arquivo, um popup avisa e a configuração anterior continua valendo.
 
@@ -166,13 +276,15 @@ Tudo fica no `.env`, criado a partir do [`.env.example`](.env.example). As mudan
 |---|---|
 | `BOARD_1_NOME` | Nome do board, igual ao do Jira (`Suporte`) |
 | `BOARD_1_COLUNAS` | Colunas monitoradas, separadas por vírgula (`Primeira resposta, A Fazer`) |
-| `BOARD_1_ALERTA` | `sim` mostra popup e lembretes; `não` deixa os cards só no console (`sim`) |
+| `BOARD_1_ALERTA` | `sim` mostra popup e lembretes; `não` deixa os cards só na janela (`sim`) |
+| `BOARD_1_COR` | Cor do board: `vermelho`, `verde`, `amarelo` ou `azul` (`vermelho`) |
 | `BOARD_2_NOME` | `Melhorias e estabilização` |
 | `BOARD_2_COLUNAS` | `A Fazer` |
 | `BOARD_2_ALERTA` | `não` |
+| `BOARD_2_COR` | `verde` |
 | `OUTROS_RESPONSAVEIS` | Pessoas cujos cards também aparecem, separadas por vírgula |
 
-Para mais boards, continue a numeração: `BOARD_3_NOME`, `BOARD_3_COLUNAS`... Sem a linha `ALERTA`, o board avisa.
+Para mais boards, continue a numeração: `BOARD_3_NOME`, `BOARD_3_COLUNAS`... Sem a linha `ALERTA`, o board avisa. Sem a linha `COR`, a cor segue a ordem dos boards.
 
 </details>
 
@@ -218,18 +330,40 @@ Em `TRACE`, o conteúdo completo dos cards novos vai para o arquivo. Se os cards
 
 </details>
 
-## 📁 Arquivos
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/faixa-claro.svg">
+  <img src="assets/faixa.svg" alt="" width="100%">
+</picture>
+
+</div>
+
+<a id="arquivos"></a>
+
+## Η · Arquivos
 
 | Caminho | Conteúdo |
 |---|---|
 | `.env` | Acesso ao Jira e preferências (local, fora do git) |
 | `.env.example` | Modelo do `.env`, com os valores padrão |
 | `logs/[LOG] Sessão DD-MM-AAAA_HH-MM-SS.log` | Log de cada sessão |
-| `data/` | Cards já avisados, para não repetir popups |
-| `assets/` | Símbolo, ícones e cabeçalho |
+| `data/` | Cards já avisados, tema escolhido, histórico das conversas e perfil da janela |
+| `assets/` | Símbolo, gregas, ícones e telas |
 | [`AGENTS.md`](AGENTS.md) | Arquitetura e regras para quem altera o código |
 
-## 🛠️ Problemas comuns
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/faixa-claro.svg">
+  <img src="assets/faixa.svg" alt="" width="100%">
+</picture>
+
+</div>
+
+<a id="problemas"></a>
+
+## Θ · Problemas comuns
 
 | Sintoma | O que fazer |
 |---|---|
@@ -237,22 +371,34 @@ Em `TRACE`, o conteúdo completo dos cards novos vai para o arquivo. Se os cards
 | `site do Jira não encontrado` | Confira o `JIRA_SITE` |
 | Um board, coluna ou pessoa não foi encontrado | Use no `.env` o mesmo nome que aparece no Jira |
 | `você não está logado no Claude Code` | Rode `claude auth login` em um terminal |
+| A interface abre no navegador, e não na janela | Instale o [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) |
 | O Ikhnaie não inicia | Veja o arquivo mais recente em `logs/` |
 
-## 📌 Observações
+### Observações
 
-- O símbolo do cabeçalho aparece em alta resolução no **Windows Terminal 1.22 ou mais novo**. Em versões anteriores, aparece só o nome.
+- O histórico das conversas tem o conteúdo dos cards, do código e das imagens que você mandar. Ele fica só em `data/conversas/`, e cada conversa pode ser apagada na janela.
 - O Windows 11 costuma esconder ícones novos. Para deixar o símbolo sempre visível, clique na seta `^` da barra de tarefas e arraste-o para fora.
 - Para usar a central de notificações, o Ikhnaie registra o próprio nome e o endereço `ikhnaie:` no Registro do Windows, só para o seu usuário (`HKCU\Software\Classes`). Se mudar o projeto de pasta, abra o `Ikhnaie.bat` uma vez para atualizar.
 - Os logs antigos não são apagados automaticamente.
 - Para rodar os testes: `py -3 -m unittest`.
 
 <div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/faixa-claro.svg">
+  <img src="assets/faixa.svg" alt="" width="100%">
+</picture>
+
+</div>
+
+<div align="center">
 <br>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/ikhnaie-claro.svg">
-  <img src="assets/ikhnaie.svg" alt="" width="36">
+  <img src="assets/ikhnaie.svg" alt="" width="44">
 </picture>
-<br>
+
 <sub>Feito para nenhum card passar despercebido.</sub>
+
 </div>

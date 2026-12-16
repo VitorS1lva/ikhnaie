@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="pt-BR" translate="no" data-tema="claro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google" content="notranslate">
+<meta name="theme-color" content="#ffffff">
+<title>Ikhnaie</title>
+<link rel="icon" href="/icone-claro.ico">
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+<nav class="lateral" aria-label="Navegação">
+  <div class="marca">
+    <span class="medalhao" aria-hidden="true"></span>
+    <span class="nome">IKHNAIE</span>
+  </div>
+  <div class="rolavel">
+    <h2>Boards</h2>
+    <ul id="boards"></ul>
+    <h2>Conversas</h2>
+    <ul id="conversas"></ul>
+  </div>
+  <div class="rodape">
+    <button id="uso" type="button" hidden></button>
+    <button id="situacao" type="button"></button>
+    <div class="linha">
+      <a class="item" id="ir-ajustes" href="#ajustes">Ajustes</a>
+      <button id="trocar-tema" class="icone" type="button"></button>
+    </div>
+  </div>
+</nav>
+<main id="principal" tabindex="-1"></main>
+<aside id="detalhe" aria-label="Detalhes do card" hidden></aside>
+<div id="avisos" role="status" aria-live="polite"></div>
+<dialog id="dialogo"></dialog>
+<script src="/app.js"></script>
+</body>
+</html>

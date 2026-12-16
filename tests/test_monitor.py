@@ -85,7 +85,7 @@ class TestMonitor(unittest.TestCase):
         self.m.passo()
         self.assertEqual(len(self.avisos), 2)
 
-    def test_board_sem_alerta_aparece_so_no_console(self):
+    def test_board_sem_alerta_aparece_so_na_janela(self):
         mudo = self.novo(Config(**{**CFG.__dict__, "boards": (
             Board("S", ("Fila",)), Board("M", ("Fila",), alerta=False))}))
         mudo.passo()

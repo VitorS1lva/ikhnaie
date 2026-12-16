@@ -1,28 +1,12 @@
 """Ponto de entrada.
 
-    python -m ikhnaie            sobe o daemon, se preciso, e abre o console
+    python -m ikhnaie            sobe o daemon, se preciso, e abre a janela
     python -m ikhnaie encerrar   encerra o daemon
     python -m ikhnaie daemon     (interno) processo em segundo plano
-    python -m ikhnaie console    (interno) janela de console
-    python -m ikhnaie resolver ID [contexto]  (interno) janela que resolve um card
+    python -m ikhnaie terminal   (interno) Claude Code na cópia de trabalho de um card
 """
 import sys
-import traceback
-
-
-def _console() -> int:
-    from . import console, ipc
-    try:
-        return console.executar()
-    except Exception:
-        texto = traceback.format_exc()
-        print(texto)
-        try:  # o console não tem log próprio: o daemon registra por ele
-            ipc.conectar().enviar({"cmd": "erro", "texto": texto})
-        except OSError:
-            pass
-        input("O console falhou. Pressione Enter para fechar.")
-        return 1
+from pathlib import Path
 
 
 def main() -> int:
@@ -30,11 +14,11 @@ def main() -> int:
     if acao == "daemon":
         from . import daemon
         return daemon.executar()
-    if acao == "console":
-        return _console()
-    if acao == "resolver" and sys.argv[2:] and sys.argv[2].isdecimal():
-        from . import resolver
-        return resolver.executar(sys.argv[2], sys.argv[3:] == ["contexto"])
+    if acao == "terminal" and sys.argv[3:]:
+        from . import claude
+        sessao = "" if sys.argv[3] == "-" else sys.argv[3]
+        claude.conversar(Path(sys.argv[2]), [Path(p) for p in sys.argv[4:]], sessao)
+        return 0
     from . import lancador
     if acao == "iniciar":
         return lancador.iniciar()

@@ -11,7 +11,6 @@ from .central import POWERSHELL
 log = registro.obter("atalho")
 
 ARQUIVO = caminhos.RAIZ / "Ikhnaie.lnk"
-ICONE = caminhos.ASSETS / "ikhnaie.ico"
 _SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 $d = [Console]::In.ReadToEnd() | ConvertFrom-Json
@@ -24,14 +23,18 @@ $a.Save()
 """
 
 
-def garantir(arquivo: Path = ARQUIVO) -> None:
-    """Cria o atalho se ele faltar ou apontar para outra pasta. Pode levar um segundo."""
+def garantir(tema: str, arquivo: Path = ARQUIVO) -> None:
+    """Cria o atalho se ele faltar, tiver outro ícone ou apontar para outra pasta.
+
+    Pode levar um segundo.
+    """
+    icone = str(caminhos.ASSETS / f"app-{tema}.ico")
     try:
         # O atalho guarda caminhos completos: se o projeto mudou de pasta, é preciso refazer
-        if arquivo.exists() and str(ICONE).encode("utf-16-le") in arquivo.read_bytes():
+        if arquivo.exists() and icone.encode("utf-16-le") in arquivo.read_bytes():
             return
         dados = {"arquivo": str(arquivo), "alvo": str(caminhos.RAIZ / "Ikhnaie.bat"),
-                 "pasta": str(caminhos.RAIZ), "icone": str(ICONE)}
+                 "pasta": str(caminhos.RAIZ), "icone": icone}
         r = subprocess.run([str(POWERSHELL), "-NoProfile", "-NonInteractive", "-Command", _SCRIPT],
                            input=json.dumps(dados), capture_output=True, text=True,
                            errors="replace", timeout=30,

@@ -9,19 +9,17 @@ from ctypes import wintypes
 from typing import Callable
 
 from . import caminhos, navegador, registro
-from .card import Card
+from .card import Card, cor_da_prioridade, cor_do_dono
 from .config import Config
+from .tema import CORES, ETIQUETAS, SINAIS
 
 log = registro.obter("popup")
 
-FUNDO, BORDA, TEXTO, SUAVE = "#161514", "#3A3733", "#F2EEE4", "#A8A297"
-BOTAO, BOTAO_ATIVO = "#2A2825", "#3A3733"
-DOURADO = "#BEA678"
 LARGURA, MARGEM, LINHAS_MAX, LINKS_MAX = 460, 12, 10, 3
 
 # (deu certo?, mensagem)
 AoTerminar = Callable[[bool, str], None]
-ESCALAS = (100, 125, 150, 175, 200, 250, 300)  # assets/popup-*.png
+ESCALAS = (100, 125, 150, 175, 200, 250, 300)  # assets/popup-TEMA-*.png
 
 user32 = ctypes.WinDLL("user32")
 user32.GetAncestor.restype = wintypes.HWND
@@ -48,7 +46,8 @@ class Popups:
     def __init__(self, raiz: tk.Tk, cfg: Config,
                  atrelar: Callable[[Card, AoTerminar], None],
                  resolver: Callable[[Card, bool], str], ao_expirar: Callable[[Card], None],
-                 ao_agir: Callable[[Card], None]) -> None:
+                 ao_agir: Callable[[Card], None],
+                 tema: Callable[[], str] = lambda: "claro") -> None:
         self.raiz, self.cfg = raiz, cfg
         self.ao_expirar, self.ao_agir = ao_expirar, ao_agir
         self.atrelar, self.resolver = atrelar, resolver
@@ -56,7 +55,9 @@ class Popups:
         self._abertos: list[Popup] = []
         self._fila: deque[Card] = deque()
         pct = min(ESCALAS, key=lambda p: abs(p - self.escala * 100))
-        self.simbolo = tk.PhotoImage(master=raiz, file=str(caminhos.ASSETS / f"popup-{pct}.png"))
+        self.tema = tema
+        self.simbolos = {t: tk.PhotoImage(master=raiz, file=str(
+            caminhos.ASSETS / f"popup-{t}-{pct}.png")) for t in CORES}
 
     def px(self, n: float) -> int:
         return round(n * self.escala)
@@ -115,33 +116,36 @@ class Popups:
 class Popup:
     def __init__(self, dono: Popups, card: Card) -> None:
         self.dono, self.card = dono, card
-        px = dono.px
-        j = self.janela = tk.Toplevel(dono.raiz, bg=BORDA)
+        tema, px = dono.tema(), dono.px
+        self.cores = cor = CORES[tema]
+        j = self.janela = tk.Toplevel(dono.raiz, bg=cor["borda"])
         j.withdraw()
         j.overrideredirect(True)
         j.attributes("-topmost", True)
         j.title("Ikhnaie: " + card.titulo)
         self._preparar_janela()
-        corpo = tk.Frame(j, bg=FUNDO, padx=px(16), pady=px(14))
+        corpo = tk.Frame(j, bg=cor["fundo"], padx=px(16), pady=px(14))
         corpo.pack(fill="both", expand=True, padx=1, pady=1)
 
-        topo = tk.Frame(corpo, bg=FUNDO)
+        topo = tk.Frame(corpo, bg=cor["fundo"])
         topo.pack(fill="x")
-        tk.Label(topo, image=dono.simbolo, bg=FUNDO, bd=0).pack(side="left", padx=(0, px(10)))
-        fechar = tk.Label(topo, text="✕", bg=FUNDO, fg=SUAVE, font=("Segoe UI", 11),
+        tk.Label(topo, image=dono.simbolos[tema], bg=cor["fundo"], bd=0).pack(
+            side="left", padx=(0, px(10)))
+        fechar = tk.Label(topo, text="✕", bg=cor["fundo"], fg=cor["suave"], font=("Segoe UI", 11),
                           cursor="hand2", padx=px(6))
         fechar.pack(side="right")
         fechar.bind("<Button-1>", lambda _: self.dispensar())
         origem = "  ·  ".join(p for p in (card.origem or "Ikhnaie",
                                           card.autor, f"{card.quando:%d/%m %H:%M}") if p)
-        self._rotulo(topo, origem, 9, SUAVE).pack(side="left", fill="x", expand=True)
+        self._rotulo(topo, origem, 9, cor["suave"]).pack(side="left", fill="x", expand=True)
 
         interno = px(LARGURA) - 2 * px(16) - 2
         if card.lembrete:
             dono_atual = f"com {card.responsavel}" if card.responsavel else "sem responsável"
-            self._rotulo(corpo, f"Lembrete: este card continua {dono_atual}", 9, DOURADO).pack(
+            self._rotulo(corpo, f"Lembrete: este card continua {dono_atual}", 9,
+                         cor["destaque"]).pack(
                 fill="x", pady=(px(10), 0))
-        self._rotulo(corpo, card.titulo, 12, TEXTO, "bold", wraplength=interno).pack(
+        self._rotulo(corpo, card.titulo, 12, cor["texto"], "bold", wraplength=interno).pack(
             fill="x", pady=(px(10), 0))
         if card.campos or card.texto:
             self._conteudo(corpo, interno)
@@ -151,11 +155,11 @@ class Popup:
         self._agiu = False
         self._relogio: str | None = None
         if card.acoes:
-            self._acoes = tk.Frame(corpo, bg=FUNDO)
+            self._acoes = tk.Frame(corpo, bg=cor["fundo"])
             self._acoes.pack(fill="x", pady=(px(14), 0))
             self._montar_acoes()
 
-        rodape = tk.Frame(corpo, bg=FUNDO)
+        rodape = tk.Frame(corpo, bg=cor["fundo"])
         rodape.pack(fill="x", pady=(px(8 if card.acoes else 12), 0))
         if card.permalink:
             self._botao(rodape, "Abrir no Jira", lambda: self._abrir(card.permalink))
@@ -164,7 +168,7 @@ class Popup:
             self._botao(rodape, curto, lambda u=url: self._abrir(u))
         self._botao(rodape, "Copiar", self._copiar)
 
-        self._fila = self._rotulo(corpo, "", 9, SUAVE)
+        self._fila = self._rotulo(corpo, "", 9, cor["suave"])
         self._fila.configure(cursor="hand2")
         self._fila.bind("<Button-1>", lambda _: dono.fechar_todos())
         self._medir()
@@ -186,23 +190,34 @@ class Popup:
         self.janela.update_idletasks()
         self.altura = self.janela.winfo_reqheight()
 
-    @staticmethod
-    def _rotulo(pai, texto, tamanho, cor, peso="normal", **extra) -> tk.Label:
-        return tk.Label(pai, text=texto, bg=FUNDO, fg=cor, font=("Segoe UI", tamanho, peso),
+    def _rotulo(self, pai, texto, tamanho, cor, peso="normal", **extra) -> tk.Label:
+        return tk.Label(pai, text=texto, bg=self.cores["fundo"], fg=cor,
+                        font=("Segoe UI", tamanho, peso),
                         anchor="w", justify="left", bd=0, padx=0, **extra)
 
     def _conteudo(self, pai: tk.Frame, largura: int) -> None:
         px = self.dono.px
-        quadro = tk.Frame(pai, bg=FUNDO, width=largura, height=px(400))
+        quadro = tk.Frame(pai, bg=self.cores["fundo"], width=largura, height=px(400))
         quadro.pack(fill="x", pady=(px(8), 0))
         quadro.pack_propagate(False)
-        t = tk.Text(quadro, bg=FUNDO, fg=TEXTO, bd=0, highlightthickness=0, wrap="word",
+        t = tk.Text(quadro, bg=self.cores["fundo"], fg=self.cores["texto"], bd=0,
+                    highlightthickness=0, wrap="word",
                     font=("Segoe UI", 10), padx=0, pady=0, cursor="arrow", spacing3=px(2),
-                    selectbackground="#4A4640", selectforeground=TEXTO)
+                    selectbackground=self.cores["selecao"], selectforeground=self.cores["texto"])
         t.pack(fill="both", expand=True)
-        t.tag_configure("rotulo", foreground=SUAVE)
+        t.tag_configure("rotulo", foreground=self.cores["suave"])
         for i, (rotulo, valor) in enumerate(self.card.campos):
-            t.insert("end", ("\n" if i else "") + rotulo + "  ", "rotulo", valor, "")
+            t.insert("end", ("\n" if i else "") + rotulo + "  ", "rotulo")
+            if rotulo == "Prioridade":
+                fundo, texto = ETIQUETAS[cor_da_prioridade(valor)]
+                t.tag_configure("prioridade", background=fundo, foreground=texto)
+                t.insert("end", f" {valor} ", "prioridade")
+            elif rotulo == "Responsável":
+                cor = SINAIS[self.dono.tema()][cor_do_dono(self.card)]
+                t.tag_configure("dono", foreground=cor, font=("Segoe UI", 10, "bold"))
+                t.insert("end", valor, "dono")
+            else:
+                t.insert("end", valor)
         if self.card.texto:
             t.insert("end", ("\n\n" if self.card.campos else "") + self.card.texto)
         t.configure(state="disabled")
@@ -213,16 +228,20 @@ class Popup:
         linha = int(t.tk.call("font", "metrics", t.cget("font"), "-linespace")) + px(2)
         quadro.configure(height=min(total, linha * LINHAS_MAX))
         if total > linha * LINHAS_MAX:
-            self._rotulo(pai, "Role para ver o restante", 9, SUAVE).pack(fill="x",
+            self._rotulo(pai, "Role para ver o restante", 9, self.cores["suave"]).pack(fill="x",
                                                                         pady=(px(4), 0))
 
-    def _botao(self, pai: tk.Frame, texto: str, acao, cor: str = TEXTO) -> tk.Label:
-        px = self.dono.px
-        b = tk.Label(pai, text=texto, bg=BOTAO, fg=cor, font=("Segoe UI", 9), padx=px(10),
-                     pady=px(5), cursor="hand2")
+    def _botao(self, pai: tk.Frame, texto: str, acao, principal: bool = False) -> tk.Label:
+        px, c = self.dono.px, self.cores
+        normal, ativo = ((c["destaque"], c["destaque_ativo"]) if principal
+                         else (c["botao"], c["botao_ativo"]))
+        b = tk.Label(pai, text=texto, bg=normal, font=("Segoe UI Semibold" if principal
+                                                       else "Segoe UI", 9),
+                     fg=c["sobre_destaque"] if principal else c["texto"], padx=px(12),
+                     pady=px(6), cursor="hand2")
         b.pack(side="left", padx=(0, px(6)))
-        b.bind("<Enter>", lambda _: b.configure(bg=BOTAO_ATIVO))
-        b.bind("<Leave>", lambda _: b.configure(bg=BOTAO))
+        b.bind("<Enter>", lambda _: b.configure(bg=ativo))
+        b.bind("<Leave>", lambda _: b.configure(bg=normal))
         b.bind("<Button-1>", lambda _: acao())
         return b
 
@@ -233,16 +252,16 @@ class Popup:
             w.destroy()
         interno = self.dono.px(LARGURA) - 2 * self.dono.px(16) - 2
         if erro:
-            self._rotulo(self._acoes, erro, 9, DOURADO, wraplength=interno).pack(
+            self._rotulo(self._acoes, erro, 9, self.cores["destaque"], wraplength=interno).pack(
                 fill="x", pady=(0, self.dono.px(6)))
-        linha, outra = tk.Frame(self._acoes, bg=FUNDO), tk.Frame(self._acoes, bg=FUNDO)
+        linha, outra = (tk.Frame(self._acoes, bg=self.cores["fundo"]) for _ in range(2))
         linha.pack(fill="x")
         outra.pack(fill="x", pady=(self.dono.px(8), 0))
         if not self.card.meu:
-            self._botao(linha, "Atrelar a mim", self._atrelar)
+            self._botao(linha, "Atrelar a mim", self._atrelar, principal=True)
             self._botao(linha, "Resolver sem atrelar a mim", self._resolver)
         else:
-            self._botao(linha, "Resolver", self._resolver)
+            self._botao(linha, "Resolver", self._resolver, principal=True)
         self._botao(outra, "Resolver dando contexto ao Claude", lambda: self._resolver(True))
         self._contador = self._botao(linha, "", lambda: self._nada("escolha do usuário"))
         self._pintar_contador(self.dono.cfg.popup_segundos)
@@ -317,7 +336,7 @@ class Popup:
         if limpar:
             for w in botoes:
                 w.destroy()
-        self._aviso = self._rotulo(self._acoes, texto, 9, DOURADO)
+        self._aviso = self._rotulo(self._acoes, texto, 9, self.cores["destaque"])
         if limpar or not botoes:
             self._aviso.pack(fill="x")
         else:

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
+LINHAS_DO_DIFF = 600  # por arquivo, para a janela continuar leve
 PROTEGIDAS = {"main", "master", "stg", "staging", "dev", "develop"}
 
 
@@ -20,21 +21,26 @@ class ErroGit(Exception):
     """Problema com mensagem pronta para o usuário."""
 
 
+def _nome(args: tuple[str, ...]) -> str:
+    return args[2] if args[0] == "-c" else args[0]
+
+
 def git(pasta: Path, *args: str, tempo: int = 300) -> str:
     ambiente = os.environ | {"GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
     try:
         r = subprocess.run(["git", "-c", "core.longpaths=true", "-C", str(pasta), *args],
                            env=ambiente, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", stdin=subprocess.DEVNULL, timeout=tempo)
+                           errors="replace", stdin=subprocess.DEVNULL, timeout=tempo,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
     except FileNotFoundError:
         raise ErroGit("o git não está instalado") from None
     except subprocess.TimeoutExpired:
-        raise ErroGit(f"git {args[0]} demorou demais em {pasta.name}") from None
+        raise ErroGit(f"git {_nome(args)} demorou demais em {pasta.name}") from None
     if r.returncode:
         detalhe = (r.stderr.strip() or r.stdout.strip())[-1500:]
         # O endereço do remoto pode trazer uma credencial
         detalhe = re.sub(r"//[^/@\s]+@", "//***@", detalhe)
-        raise ErroGit(f"git {args[0]} em {pasta.name}: {detalhe}")
+        raise ErroGit(f"git {_nome(args)} em {pasta.name}: {detalhe}")
     return r.stdout.strip()
 
 
@@ -117,6 +123,35 @@ def atualizar_todos(repos: list[Repositorio]) -> list[str]:
         return list(executor.map(Repositorio.atualizar, repos))
 
 
+def ler_diff(texto: str) -> list[dict]:
+    arquivos: list[dict] = []
+    no_corpo = False
+    for linha in texto.split("\n"):
+        if linha.startswith("diff --git "):
+            arquivos.append({"nome": linha.rpartition(" b/")[2].strip('"'), "mais": 0, "menos": 0,
+                             "linhas": [], "cortado": False})
+            no_corpo = False
+            continue
+        if not arquivos:
+            continue
+        atual = arquivos[-1]
+        if linha.startswith("@@"):
+            no_corpo = True
+        elif not no_corpo:
+            if linha.startswith("Binary files"):
+                atual["linhas"].append("Arquivo binário")
+            continue
+        elif linha.startswith("+"):
+            atual["mais"] += 1
+        elif linha.startswith("-"):
+            atual["menos"] += 1
+        if len(atual["linhas"]) < LINHAS_DO_DIFF:
+            atual["linhas"].append(linha.rstrip("\r")[:400])
+        else:
+            atual["cortado"] = True
+    return arquivos
+
+
 @dataclass(frozen=True)
 class Trabalho:
     """Cópia separada de um repositório, com a branch onde o Claude atua."""
@@ -159,8 +194,11 @@ class Trabalho:
         git(self.pasta, "add", "--all")
         return git(self.pasta, "diff", "--cached", "--stat", self._origem)
 
-    def mostrar_diff(self) -> None:
-        subprocess.run(["git", "-C", str(self.pasta), "diff", "--cached", self._origem])
+    def diff(self) -> list[dict]:
+        """Arquivos alterados desde a base, com as linhas de cada um."""
+        git(self.pasta, "add", "--all")
+        return ler_diff(git(self.pasta, "-c", "core.quotepath=off", "diff", "--cached",
+                            "--no-color", "--no-ext-diff", self._origem))
 
     def enviar(self, mensagem: str) -> None:
         git(self.pasta, "add", "--all")
