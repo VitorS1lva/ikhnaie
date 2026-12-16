@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
 _CONTROLE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
@@ -10,6 +10,15 @@ _CONTROLE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 # Blocos do formato de texto do Jira (ADF) que terminam em quebra de linha
 _BLOCOS = {"paragraph", "heading", "codeBlock", "blockquote", "panel", "tableRow", "taskItem",
            "decisionItem", "rule", "mediaSingle", "mediaGroup", "blockCard", "expand"}
+
+
+@dataclass(frozen=True)
+class Comentario:
+    id: str
+    autor: str
+    texto: str
+    quando: datetime
+    meu: bool
 
 
 @dataclass
@@ -31,6 +40,13 @@ class Card:
     meu: bool = False
     acoes: bool = False  # mostra os botões de ação e a contagem regressiva
     lembrete: bool = False
+    acompanha: bool = False  # está em uma coluna em que se espera resposta
+    comentario: Comentario | None = None  # o último, e só se `acompanha`
+    resposta: bool = False  # este card é o aviso de uma resposta
+
+    @property
+    def respondido(self) -> bool:
+        return self.comentario is not None and not self.comentario.meu
 
 
 def cor_do_dono(card: Card) -> str:
@@ -41,6 +57,13 @@ def cor_do_dono(card: Card) -> str:
 def cor_da_prioridade(prioridade: str) -> str:
     n = re.match(r"P([1-4])\b", prioridade, re.IGNORECASE)
     return "azul" if not n else "vermelho" if n[1] in "12" else "amarelo"
+
+
+def aviso_de_resposta(card: Card) -> Card:
+    """O card como aviso: no lugar da descrição, o que a pessoa escreveu."""
+    c = card.comentario
+    return replace(card, resposta=True, autor=c.autor, texto=c.texto, quando=c.quando, links=[],
+                   campos=[(r, v) for r, v in card.campos if r == "Coluna"])
 
 
 def url_segura(url: object) -> bool:
@@ -111,7 +134,19 @@ def _nome(campo: object) -> str:
     return limpar(campo.get("displayName") or campo.get("name"))
 
 
-def do_jira(issue: dict, site: str, coluna: str = "", eu: str = "") -> Card:
+def _ultimo_comentario(campo: object, eu: str) -> Comentario | None:
+    comentarios = campo.get("comments") if isinstance(campo, dict) else None
+    if not comentarios:
+        return None
+    c = max(comentarios, key=lambda c: datetime.fromisoformat(c["created"]))
+    return Comentario(str(c["id"]), _nome(c.get("author")) or "Alguém",
+                      texto_adf(c.get("body")) or "[sem texto]",
+                      datetime.fromisoformat(c["created"]).astimezone(),
+                      (c.get("author") or {}).get("accountId") == eu)
+
+
+def do_jira(issue: dict, site: str, coluna: str = "", eu: str = "",
+            acompanha: bool = False) -> Card:
     chave, f = limpar(issue["key"]), issue["fields"]
     leitor = _LeitorAdf()
     texto = re.sub(r"\n{3,}", "\n\n", leitor.texto(f.get("description"))).strip()
@@ -132,4 +167,6 @@ def do_jira(issue: dict, site: str, coluna: str = "", eu: str = "") -> Card:
         permalink=f"https://{site}/browse/{chave}",
         id=str(issue["id"]), chave=chave, resumo=resumo, coluna=coluna, responsavel=responsavel,
         meu=bool(eu) and (f.get("assignee") or {}).get("accountId") == eu, acoes=True,
+        acompanha=acompanha,
+        comentario=_ultimo_comentario(f.get("comment"), eu) if acompanha else None,
     )

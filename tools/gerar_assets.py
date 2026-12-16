@@ -15,9 +15,6 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 RAIZ = Path(__file__).resolve().parent.parent
 ASSETS = RAIZ / "assets"
 BRANCO, AZUL = (255, 255, 255), (0x01, 0x15, 0x86)
-# Símbolo, fundo e borda. O azul direto na barra de tarefas escura quase não aparece: por
-# isso, na bandeja ele é o fundo
-ICONES = {"app": (AZUL, BRANCO, (0xB9, 0xC0, 0xE0)), "bandeja": (BRANCO, AZUL, AZUL)}
 LIMIAR = 128
 LADOS = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 
@@ -221,8 +218,9 @@ def main() -> None:
             f'<path fill="#{bytes(cor).hex()}" fill-rule="evenodd" d="{caminho}"/></svg>\n',
             encoding="utf-8")
 
-    for nome, (cor, fundo, borda) in ICONES.items():
-        salvar_ico(nome, [placa(formas, n, cor, fundo, borda) for n in LADOS])
+    salvar_ico("app", [placa(formas, n, AZUL, BRANCO, (0xB9, 0xC0, 0xE0)) for n in LADOS])
+    for nome, cor in (("azul", AZUL), ("branco", BRANCO)):  # barra de tarefas clara e escura
+        salvar_ico(f"bandeja-{nome}", [quadrado(formas, n, cor) for n in LADOS])
     for tema, cor in (("claro", AZUL), ("escuro", BRANCO)):
         for pct in (100, 125, 150, 175, 200, 250, 300):  # popup nítido em qualquer escala
             quadrado(formas, round(32 * pct / 100), cor).save(ASSETS / f"popup-{tema}-{pct}.png")

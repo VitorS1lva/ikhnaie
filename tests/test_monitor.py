@@ -10,11 +10,14 @@ CFG = Config(site="x.atlassian.net", email="a@b.c", token="t", outros=("IA",),
              boards=(Board("S", ("Fila",)), Board("M", ("Fila",))))
 
 
-def issue(id_, dono=None):
+def issue(id_, dono=None, comentarios=()):
     return {"id": str(id_), "key": f"A-{id_}", "fields": {
         "summary": "s", "status": {"id": "3", "name": "x"},
         "created": "2026-12-15T10:00:00.000-0300",
-        "assignee": dono and {"accountId": dono, "displayName": dono}}}
+        "assignee": dono and {"accountId": dono, "displayName": dono},
+        "comment": {"total": len(comentarios), "comments": [
+            {"id": str(n), "created": f"2026-12-15T{n:02}:00:00.000-0300",
+             "author": {"accountId": quem, "displayName": quem}} for n, quem in comentarios]}}}
 
 
 class ApiFalsa:
@@ -31,9 +34,9 @@ class ApiFalsa:
         return "ia"
 
     def quadro(self, board, outros):
-        return Quadro(board.nome, f"{board.nome} {board.colunas}", {"3": "Fila"})
+        return Quadro(board.nome, f"{board.nome} {board.colunas}", {"3": "Fila"}, board.respostas)
 
-    def buscar(self, jql):
+    def buscar(self, jql, comentarios=False):
         if self.erro:
             raise self.erro
         return self.s if jql.startswith("S") else self.m
@@ -54,7 +57,8 @@ class TestMonitor(unittest.TestCase):
     def novo(self, cfg):
         def contar():
             self.telas += 1
-        return Monitor(cfg, lambda c: self.avisos.append(c.chave + (" lembrete" * c.lembrete)),
+        return Monitor(cfg, lambda c: self.avisos.append(
+                           c.chave + " lembrete" * c.lembrete + " resposta" * c.resposta),
                        lambda s: setattr(self, "situacao", s), contar, self.falhas.append,
                        lambda cfg: self.api, Estado(self.arquivo), lambda: self.agora)
 
@@ -97,6 +101,28 @@ class TestMonitor(unittest.TestCase):
         self.assertEqual([c.chave for c in mudo.boards[1].cards], ["A-2"])
         self.m.passo()  # alerta religado: nada acumulado
         self.assertEqual(len(self.avisos), 2)
+
+    def test_na_coluna_de_respostas_so_avisa_quando_outra_pessoa_comenta(self):
+        cfg = Config(**{**CFG.__dict__, "boards": (
+            Board("S", ("Fila",), alerta=False, respostas=("Fila",)),)})
+        m = self.novo(cfg)
+        # O que já estava respondido aparece na janela, sem despejar popups
+        self.api.s = [issue(1, "eu", [(1, "eu")]), issue(2, None, [(1, "eu"), (2, "Bia")])]
+        m.passo()
+        self.assertEqual([c.respondido for c in m.boards[0].cards], [False, True])
+        self.assertEqual(self.avisos, [])
+        self.api.s = [issue(1, "eu", [(1, "eu"), (3, "Bia")]), self.api.s[1], issue(3)]
+        self.agora += 60 * 60
+        m.passo()
+        m.passo()
+        self.novo(cfg).passo()
+        self.assertEqual(self.avisos, ["A-1 resposta"])  # uma vez, mesmo após reiniciar
+        self.api.s = [issue(1, "eu", [(1, "eu"), (3, "Bia"), (4, "eu")])]
+        m.passo()
+        self.assertFalse(m.card("1").respondido)
+        self.api.s = [issue(1, "eu", [(3, "Bia"), (4, "eu"), (5, "Bia")])]
+        m.passo()
+        self.assertEqual(self.avisos, ["A-1 resposta"] * 2)
 
     def test_lembrete_desligado(self):
         m = self.novo(Config(**{**CFG.__dict__, "lembrete": 0}))

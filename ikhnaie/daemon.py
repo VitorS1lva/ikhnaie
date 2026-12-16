@@ -24,7 +24,7 @@ from urllib.parse import quote
 from . import (VERSAO, atalho, caminhos, central, claude, ipc, lancador, navegador, registro,
                resolver, tema)
 from .bandeja import Bandeja, Itens
-from .card import Card, cor_da_prioridade, cor_do_dono
+from .card import Card, aviso_de_resposta, cor_da_prioridade, cor_do_dono
 from .central import Central
 from .config import Config, ErroConfig, Vigia, carregar
 from .conversa import Conversa, Conversas
@@ -167,6 +167,7 @@ class Daemon:
                 "boards": [{"nome": b.nome, "colunas": b.colunas,
                             "alerta": getattr(opcoes.get(b.nome), "alerta", True),
                             "cor": getattr(opcoes.get(b.nome), "cor", "azul"),
+                            "respostas": bool(getattr(opcoes.get(b.nome), "respostas", ())),
                             "cards": [self._resumir(c) for c in b.cards]}
                            for b in self.monitor.boards]}
 
@@ -222,7 +223,11 @@ class Daemon:
 
     @staticmethod
     def _resumir(card: Card) -> dict:
+        c = card.comentario
         return dataclasses.asdict(card) | {
+            "respondido": card.respondido,
+            "comentario": c and {"autor": c.autor, "texto": c.texto, "meu": c.meu,
+                                 "quando": f"{c.quando:%d/%m/%Y %H:%M}"},
             "quando": f"{card.quando:%d/%m/%Y %H:%M}", "cor_dono": cor_do_dono(card),
             "cor_prioridade": cor_da_prioridade(dict(card.campos).get("Prioridade", ""))}
 
@@ -266,6 +271,8 @@ class Daemon:
         while self.situacao == "iniciando" and time.monotonic() < limite:
             time.sleep(0.2)  # o clique pode ter acabado de iniciar o Ikhnaie
         card = self.monitor.card(id_)
+        if card and card.respondido:
+            card = aviso_de_resposta(card)
         self._avisar(card or Card("Este card não está mais nas colunas monitoradas",
                                   "Alguém pode ter pegado ou movido o card."))
 

@@ -1,10 +1,11 @@
 """Abre popups de verdade por um instante, no canto da tela."""
 import tkinter as tk
 import unittest
+from datetime import datetime
 from unittest import mock
 
 from ikhnaie import popup
-from ikhnaie.card import Card
+from ikhnaie.card import Card, Comentario, aviso_de_resposta
 from ikhnaie.config import Config
 
 
@@ -52,6 +53,21 @@ class TestPopups(unittest.TestCase):
             self.p.mostrar(Card(t))
         self.assertTrue(clicar(self.p._abertos[0].janela, "Mais 1"))
         self.assertEqual(self.titulos(), [])
+
+    def test_resposta_toma_o_lugar_do_aviso_antigo(self):
+        quando = datetime(2026, 12, 16, 9, 30)
+        card = Card("a", "descrição", id="1", acoes=True, permalink="https://x.com/1",
+                    comentario=Comentario("9", "Bia", "Pode seguir", quando, False))
+        self.p.mostrar(card)
+        self.p.mostrar(aviso_de_resposta(card))
+        self.assertEqual(len(self.p._abertos), 1)
+        aberto = self.p._abertos[0]
+        self.assertEqual(aberto.card.texto, "Pode seguir")
+        self.assertFalse(clicar(aberto.janela, "Resolver"))
+        with mock.patch.object(popup.navegador, "abrir") as abrir:
+            self.assertTrue(clicar(aberto.janela, "Abrir no Jira"))
+        abrir.assert_called_once_with("https://x.com/1", "chrome")
+        self.assertEqual((self.titulos(), self.agiu), ([], ["1"]))
 
     def test_altura_acompanha_o_texto(self):
         self.p.mostrar(Card("a", "uma linha"))

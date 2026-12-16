@@ -172,6 +172,16 @@ h1 { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing: -.01e
 .card .resumo { margin: 2px 0 10px; font-weight: 500; overflow-wrap: anywhere; }
 .metas { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--texto-2); font-size: 13px; }
 .metas { align-items: center; }
+.card.respondido { border-color: var(--destaque); box-shadow: inset 3px 0 0 var(--destaque); }
+.espera { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--linha); font-size: 13px; color: var(--texto-2); }
+.espera strong, .comentario strong { font-weight: 600; margin-right: 8px; }
+.respondido .espera strong, .comentario.respondido strong { color: var(--destaque); }
+.espera p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: 4px; color: var(--texto); overflow-wrap: anywhere; }
+.comentario { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--linha); border-radius: 12px; }
+.comentario.respondido { border-color: var(--destaque); }
+.comentario span { color: var(--texto-2); font-size: 13px; }
+.comentario p { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.respostas { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--destaque); color: var(--sobre-destaque); font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; }
 .dono { font-weight: 600; }
 .dono.verde { color: var(--verde); }
 .dono.vermelho { color: var(--vermelho); }

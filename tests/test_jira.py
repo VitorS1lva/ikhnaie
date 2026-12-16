@@ -60,6 +60,18 @@ class TestApi(unittest.TestCase):
         self.assertEqual(consulta["jql"], 'x = "A B"')
         self.assertEqual(autorizacao, "Basic YUBiLmM6dA==")
 
+    def test_busca_o_ultimo_comentario_quando_a_lista_vem_cortada(self):
+        Servidor.respostas = {
+            "jql": (200, {}, {"issues": [
+                {"id": "1", "fields": {"comment": {"total": 1, "comments": [{"id": "5"}]}}},
+                {"id": "2", "fields": {"comment": {"total": 9, "comments": [{"id": "6"}]}}}]}),
+            "comment": (200, {}, {"comments": [{"id": "14"}]})}
+        achados = self.api.buscar("x", comentarios=True)
+        self.assertEqual([i["fields"]["comment"]["comments"][0]["id"] for i in achados],
+                         ["5", "14"])
+        self.assertEqual(Servidor.pedidos[-1][2]["orderBy"], "-created")
+        self.assertEqual(len(Servidor.pedidos), 2)
+
     def test_board_e_colunas(self):
         Servidor.respostas = {
             "board": (200, {}, {"values": [{"id": 5, "name": "Suporte"},

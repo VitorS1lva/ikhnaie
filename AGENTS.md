@@ -72,7 +72,7 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Nome do log:** `[LOG] Sessão DD-MM-AAAA_HH-MM-SS.log`, um por execução do daemon.
 - **Segredos:** o token fica só no `.env`. Não o registre, não o envie pelo pipe e não o coloque em exemplos. `.env`, `data/` e `logs/` não são versionados. O repositório é público: nada de nomes da empresa ou de colegas em código, testes e documentos.
 - **Conteúdo do Jira não é confiável.** Na interface ele entra só como texto, nunca como HTML (`innerHTML` é proibido por teste). Remova caracteres de controle e só abra links por `navegador.abrir`, que recusa o que não for página.
-- **Nenhum card se perde em silêncio.** O estado só avança depois que o card é entregue, e um card que não pôde ser interpretado ainda gera popup. A exceção é o board com `BOARD_n_ALERTA=não`, que quem usa escolheu ver só na janela.
+- **Nenhum card se perde em silêncio.** O estado só avança depois que o card é entregue, e um card que não pôde ser interpretado ainda gera popup. A exceção é o board com `BOARD_n_ALERTA=não`, que quem usa escolheu ver só na janela. Nas colunas de `BOARD_n_RESPOSTAS`, o único aviso é o da resposta, com ou sem alerta no board.
 - **O popup não rouba o foco** da janela em uso (`WS_EX_NOACTIVATE`).
 - **A única escrita no Jira é atribuir o card a quem usa**, e só após o clique em "Atrelar a mim". Ela confere o responsável antes e não tira o card de outra pessoa. Qualquer nova escrita precisa de pedido explícito.
 - **O Claude roda restrito** (`--restricted`, sem terminal, internet ou MCP), porque o texto do card é de terceiros. Não acrescente ferramentas sem rever esse risco. O card vai pela entrada padrão, nunca como argumento.
@@ -94,9 +94,10 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 
 - **Consulta periódica em vez de webhook:** webhook exige administrador do Jira e um endereço público. O custo é um atraso de até `intervalo_segundos`.
 - **Comparar ids em vez de usar `updated` ou `created`:** um card antigo pode entrar no filtro hoje (ao ser atribuído, por exemplo), e um card que já estava nele pode ser editado. Só a comparação do conjunto separa os dois casos.
+- **Resposta é o último comentário não ser de quem usa:** comparar `updated` avisaria também de edições e mudanças de coluna. O estado guarda o id do último comentário avisado em cada card. A busca do Jira corta os comentários de cards longos; nesse caso, o último é pedido à parte.
 - **Lista vazia confere o acesso:** com token inválido, o Jira pode tratar a consulta como anônima e responder vazio em vez de erro.
 - **Redirecionamentos bloqueados e só `.atlassian.net`:** o `urllib` repassaria o token ao destino.
-- **Símbolo por tema:** azul no claro e branco no escuro, dentro da janela e nos popups. Os ícones não mudam: o do programa é azul sobre branco, e o da bandeja, branco sobre azul, porque `#011586` sozinho some na barra de tarefas escura.
+- **Símbolo por tema:** azul no claro e branco no escuro, dentro da janela e nos popups. O ícone do programa é sempre azul sobre branco. O da bandeja tem fundo transparente e segue a barra de tarefas, não o tema escolhido: branco na escura e azul na clara.
 - **WebView2 sem o carregador da Microsoft:** o Tk não desenha uma interface como esta, e o carregador seria uma dependência. `janela.py` chama a mesma função que ele chama, na biblioteca que vem com o Windows. Os números em `_metodo` são as posições dos métodos na interface COM e não mudam. Um navegador com `--app` foi descartado porque não deixa escolher a cor exata da barra de título.
 - **Barra de título pelo DWM:** a cor fica em `janela.BARRA`, igual ao fundo da página, e a linha que as separa é da página.
 - **Uso do Claude por `/usage`:** é respondido pelo próprio Claude Code, sem gastar uso. O texto não é um formato estável: se mudar, as barras somem, e nada mais falha. Durante uma conversa, o uso vem nos eventos `rate_limit_event`.

@@ -88,13 +88,17 @@ const rota = () => {
   return { nome: nome || "board", alvo: alvo || "0" };
 };
 
+const respostas = (b) => b.cards.filter((c) => c.respondido).length;
+
 // --- lateral ---
 
 function desenharLateral() {
   const r = rota();
   $("#boards").replaceChildren(...estado.boards.map((b, i) => el("li", {},
     el("a", { classe: "item", href: `#board/${i}`, "aria-current": r.nome === "board" && +r.alvo === i ? "page" : null },
-      el("span", { classe: `marcador ${b.cor}` }), el("span", { classe: "texto" }, b.nome), el("span", { classe: "numero" }, String(b.cards.length))))));
+      el("span", { classe: `marcador ${b.cor}` }), el("span", { classe: "texto" }, b.nome),
+      respostas(b) ? el("span", { classe: "respostas", title: "Respostas para você ver", "aria-label": quantos(respostas(b), "resposta", "respostas") }, String(respostas(b))) : null,
+      el("span", { classe: "numero" }, String(b.cards.length))))));
   $("#conversas").replaceChildren(...(conversas.length ? conversas.map((c) => el("li", {},
     el("a", { classe: "item", href: `#conversa/${c.id}`, title: `${c.chave} ${c.titulo}`,
       "aria-current": r.nome === "conversa" && r.alvo === c.id ? "page" : null },
@@ -153,16 +157,18 @@ function desenharBoard(i) {
   if (estado.pendencias.length) return desenharBoasVindas();
   const b = estado.boards[i];
   if (!b) return void (location.hash = "board/0");
-  const livres = b.cards.filter((c) => !c.meu).length;
+  const livres = b.cards.filter((c) => !c.meu).length, chegaram = respostas(b);
+  const alertas = b.alerta ? "Cards novos geram alerta." : b.respostas ? "Só as respostas geram alerta."
+    : "Sem alertas: os cards aparecem só aqui.";
   const colunas = [...b.colunas];
   // Um card que não pôde ser interpretado não tem coluna, mas não pode sumir
   const soltos = b.cards.filter((c) => !colunas.includes(c.coluna));
   const pagina = el("div", { classe: "pagina" },
     el("header", {}, el("h1", {}, el("span", { classe: `marcador ${b.cor}` }), b.nome), el("p", { classe: "sub" },
-      `${quantos(b.cards.length, "card", "cards")}${livres ? `, ${livres} para pegar` : ""}. `
-      + (b.alerta ? "Cards novos geram alerta." : "Sem alertas: os cards aparecem só aqui."))),
+      `${quantos(b.cards.length, "card", "cards")}${livres ? `, ${livres} para pegar` : ""}${chegaram ? `, ${quantos(chegaram, "resposta", "respostas")} para ver` : ""}. ${alertas}`)),
     el("div", { classe: "colunas" },
-      [...colunas.map((nome) => [nome, b.cards.filter((c) => c.coluna === nome)]),
+      [...colunas.map((nome) => [nome, b.cards.filter((c) => c.coluna === nome)
+        .sort((x, y) => y.respondido - x.respondido)]),
         ...(soltos.length ? [["Outros", soltos]] : [])].map(([nome, cards]) =>
         el("section", { classe: "coluna" }, el("h2", {}, nome, el("span", {}, String(cards.length))),
           cards.length ? el("ul", {}, cards.map((c) => el("li", {}, cartao(c))))
@@ -175,13 +181,19 @@ const etiqueta = (c, texto) => el("span", { classe: `prioridade ${c.cor_priorida
 
 function cartao(c) {
   const campo = (nome) => (c.campos.find(([r]) => r === nome) || [])[1];
-  return el("button", { type: "button", classe: "card", "aria-expanded": String(cardAberto === c.id),
+  return el("button", { type: "button", classe: `card${c.respondido ? " respondido" : ""}`, "aria-expanded": String(cardAberto === c.id),
     onclick: () => abrirCard(cardAberto === c.id ? null : c.id) },
     el("div", { classe: "chave" }, c.chave), el("div", { classe: "resumo" }, c.resumo || c.titulo),
     el("div", { classe: "metas" },
       dono(c), campo("Prioridade") && etiqueta(c, campo("Prioridade")),
-      campo("Prazo") && el("span", {}, `Prazo ${campo("Prazo")}`)));
+      campo("Prazo") && el("span", {}, `Prazo ${campo("Prazo")}`)),
+    c.acompanha && el("div", { classe: "espera" }, el("strong", {}, situacaoDaResposta(c)),
+      c.comentario && el("span", {}, c.comentario.quando),
+      c.respondido && el("p", {}, c.comentario.texto)));
 }
+
+const situacaoDaResposta = (c) => c.respondido ? `${c.comentario.autor} respondeu`
+  : c.comentario ? "Aguardando resposta" : "Nenhum comentário ainda";
 
 function desenharBoasVindas() {
   trocarPrincipal(el("div", { classe: "pagina" }, el("div", { classe: "boas-vindas" },
@@ -221,6 +233,9 @@ function desenharDetalhe() {
       el("dl", {}, [...c.campos, ["Relator", c.autor], ["Criado em", c.quando]].filter(([, v]) => v)
         .flatMap(([r, v]) => [el("dt", {}, r),
           el("dd", {}, r === "Responsável" ? dono(c) : r === "Prioridade" ? etiqueta(c, v) : v)])),
+      c.comentario && el("div", { classe: `comentario${c.respondido ? " respondido" : ""}` },
+        el("strong", {}, c.respondido ? situacaoDaResposta(c) : "Seu último comentário"),
+        el("span", {}, c.comentario.quando), el("p", {}, c.comentario.texto)),
       el("div", { classe: "descricao" }, c.texto || "Sem descrição."),
       el("div", { classe: "ligacoes" }, c.links.map(([rotulo], i) =>
         el("button", { type: "button", classe: "ligacao", onclick: () => pedir("link", { id: c.id, link: i }) }, rotulo)))),

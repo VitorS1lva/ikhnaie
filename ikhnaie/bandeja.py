@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import threading
+import winreg
 from ctypes import wintypes as w
 from typing import Callable
 
@@ -17,7 +18,7 @@ kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 
-WM_DESTROY, WM_CLOSE, WM_ENDSESSION = 0x02, 0x10, 0x16
+WM_DESTROY, WM_CLOSE, WM_ENDSESSION, WM_SETTINGCHANGE = 0x02, 0x10, 0x16, 0x1A
 WM_LBUTTONUP, WM_RBUTTONUP = 0x202, 0x205
 WM_BANDEJA, WM_ATUALIZAR = 0x8001, 0x8002
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
@@ -65,6 +66,15 @@ _prototipo(shell32, "Shell_NotifyIconW", w.BOOL, w.DWORD, ctypes.POINTER(NOTIFYI
 Itens = list[tuple[str, Callable[[], None]] | None]  # None = separador
 
 
+def _barra_clara() -> bool:
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            return bool(winreg.QueryValueEx(k, "SystemUsesLightTheme")[0])
+    except OSError:
+        return False
+
+
 class Bandeja(threading.Thread):
     def __init__(self, menu: Callable[[], Itens], ao_clicar: Callable[[], None]) -> None:
         super().__init__(name="bandeja", daemon=True)
@@ -101,14 +111,21 @@ class Bandeja(threading.Thread):
             log.error("Não foi possível criar a bandeja: %s",
                       ctypes.WinError(ctypes.get_last_error()))
             return
-        lado = user32.GetSystemMetrics(49)  # SM_CXSMICON, já na escala da tela
-        self._icone = user32.LoadImageW(None, str(caminhos.ASSETS / "bandeja.ico"), 1,
-                                        lado, lado, 0x10)
-        self._notificar()
+        self._trocar_icone()
         msg = w.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
+
+    def _trocar_icone(self) -> None:
+        nome = "azul" if _barra_clara() else "branco"
+        lado = user32.GetSystemMetrics(49)  # SM_CXSMICON, já na escala da tela
+        novo = user32.LoadImageW(None, str(caminhos.ASSETS / f"bandeja-{nome}.ico"), 1,
+                                 lado, lado, 0x10)
+        antigo, self._icone = self._icone, novo
+        self._notificar()
+        if antigo:
+            user32.DestroyIcon(antigo)
 
     def _dados(self) -> NOTIFYICONDATAW:
         d = NOTIFYICONDATAW(hWnd=self._hwnd, uID=1, uFlags=NIF_MESSAGE | NIF_ICON | NIF_TIP,
@@ -142,7 +159,9 @@ class Bandeja(threading.Thread):
                 self._visivel = False
                 self._notificar()
                 return 0
-            if msg == WM_ENDSESSION and wp:
+            if msg == WM_SETTINGCHANGE:
+                self._trocar_icone()
+            elif msg == WM_ENDSESSION and wp:
                 log.info("O Windows está encerrando a sessão do usuário")
             elif msg == WM_CLOSE:
                 shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(self._dados()))

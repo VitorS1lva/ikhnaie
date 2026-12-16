@@ -63,6 +63,10 @@ class Popups:
         return round(n * self.escala)
 
     def mostrar(self, card: Card) -> None:
+        if card.resposta:  # mais novo que o aviso que ainda esteja na tela ou na fila
+            self._fila = type(self._fila)(c for c in self._fila if c.id != card.id)
+            for p in [p for p in self._abertos if p.card.id == card.id]:
+                p.fechar()
         if card.id and any(c.id == card.id for c in
                            [*self._fila, *(p.card for p in self._abertos)]):
             return  # o aviso deste card ainda está na tela ou na fila
@@ -140,6 +144,9 @@ class Popup:
         self._rotulo(topo, origem, 9, cor["suave"]).pack(side="left", fill="x", expand=True)
 
         interno = px(LARGURA) - 2 * px(16) - 2
+        if card.resposta:
+            self._rotulo(corpo, f"{card.autor} respondeu", 11, cor["destaque"], "bold",
+                         wraplength=interno).pack(fill="x", pady=(px(10), 0))
         if card.lembrete:
             dono_atual = f"com {card.responsavel}" if card.responsavel else "sem responsável"
             self._rotulo(corpo, f"Lembrete: este card continua {dono_atual}", 9,
@@ -161,7 +168,7 @@ class Popup:
 
         rodape = tk.Frame(corpo, bg=cor["fundo"])
         rodape.pack(fill="x", pady=(px(8 if card.acoes else 12), 0))
-        if card.permalink:
+        if card.permalink and not card.resposta:  # no aviso, já é a ação principal
             self._botao(rodape, "Abrir no Jira", lambda: self._abrir(card.permalink))
         for rotulo, url in card.links[:LINKS_MAX - bool(card.permalink)]:
             curto = rotulo if len(rotulo) <= 18 else rotulo[:17] + "…"
@@ -256,6 +263,11 @@ class Popup:
                 fill="x", pady=(0, self.dono.px(6)))
         linha, outra = (tk.Frame(self._acoes, bg=self.cores["fundo"]) for _ in range(2))
         linha.pack(fill="x")
+        if self.card.resposta:
+            self._botao(linha, "Abrir no Jira", self._ver_resposta, principal=True)
+            self._contador = self._botao(linha, "", lambda: self._nada("escolha do usuário"))
+            self._pintar_contador(self.dono.cfg.popup_segundos)
+            return
         outra.pack(fill="x", pady=(self.dono.px(8), 0))
         if not self.card.meu:
             self._botao(linha, "Atrelar a mim", self._atrelar, principal=True)
@@ -267,7 +279,8 @@ class Popup:
         self._pintar_contador(self.dono.cfg.popup_segundos)
 
     def _pintar_contador(self, restam: int) -> None:
-        self._contador.configure(text=f"{restam} s   Não fazer nada")
+        self._contador.configure(text=f"{restam} s   " + (
+            "Agora não" if self.card.resposta else "Não fazer nada"))
 
     def comecar(self) -> None:
         """Inicia a contagem. Só quando o popup aparece: na fila o tempo não corre."""
@@ -306,9 +319,14 @@ class Popup:
         self._registrar_nada(motivo)
         self.fechar()
 
+    def _ver_resposta(self) -> None:
+        self._abrir(self.card.permalink)
+        self.fechar()
+
     def _registrar_nada(self, motivo: str) -> None:
-        log.info("%s: nada a fazer (%s)", self.card.chave or self.card.titulo, motivo,
-                 extra=registro.no_historico(f"Nada a fazer ({motivo})", self.card))
+        texto = "Resposta deixada para depois" if self.card.resposta else "Nada a fazer"
+        log.info("%s: %s (%s)", self.card.chave or self.card.titulo, texto.lower(), motivo,
+                 extra=registro.no_historico(f"{texto} ({motivo})", self.card))
 
     def _resolver(self, com_contexto: bool = False) -> None:
         if motivo := self.dono.resolver(self.card, com_contexto):

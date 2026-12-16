@@ -36,6 +36,7 @@ class Quadro:
     nome: str
     jql: str
     colunas: dict[str, str]  # id do status -> nome da coluna
+    respostas: tuple[str, ...] = ()  # nomes das colunas em que se espera resposta
 
 
 class _SemRedirecionar(urllib.request.HTTPRedirectHandler):
@@ -143,19 +144,33 @@ class Api:
         if outros:
             donos += " OR assignee IN ({})".format(", ".join(json.dumps(i) for i in outros))
         return Quadro(board.nome, " AND ".join([*partes, f"({donos})"]) + " ORDER BY created ASC",
-                      status)
+                      status, tuple({n for n in status.values()
+                                     if any(igual(n, r) for r in board.respostas)}))
 
-    def buscar(self, jql: str) -> list[dict]:
+    def buscar(self, jql: str, comentarios: bool = False) -> list[dict]:
         issues: list[dict] = []
-        params = {"jql": jql, "fields": CAMPOS, "maxResults": 100}
+        params = {"jql": jql, "fields": CAMPOS + ",comment" * comentarios, "maxResults": 100}
         while True:
             r = self._pedir("GET", "api/3/search/jql", **params)
             issues += r["issues"]
             if len(issues) > MAX_CARDS:
                 raise ErroJira(f"as colunas monitoradas têm mais de {MAX_CARDS} cards")
             if not r.get("nextPageToken"):
+                for i in issues if comentarios else ():
+                    self._completar_comentarios(i)
                 return issues
             params["nextPageToken"] = r["nextPageToken"]
+
+    def _completar_comentarios(self, issue: dict) -> None:
+        """A busca traz só parte dos comentários de um card longo, e o último pode faltar."""
+        campo = issue["fields"].get("comment") or {}
+        if campo.get("total", 0) > len(campo.get("comments") or []):
+            try:
+                issue["fields"]["comment"] = self._pedir(
+                    "GET", f"api/3/issue/{int(issue['id'])}/comment", orderBy="-created",
+                    maxResults=1)
+            except NaoEncontrado:
+                pass  # o card foi apagado entre as duas consultas
 
     def detalhes(self, id_: str) -> tuple[Card, list[tuple[str, str]]]:
         """O card e seus comentários, como (autor, texto), do mais antigo ao mais novo."""

@@ -22,6 +22,7 @@ class Board:
     colunas: tuple[str, ...]
     alerta: bool = True  # False = aparece só na janela
     cor: str = "vermelho"
+    respostas: tuple[str, ...] = ()  # colunas em que só interessa quem comentou por último
 
 
 @dataclass(frozen=True)
@@ -142,7 +143,10 @@ def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
             cor = (env.get(f"BOARD_{n}_COR") or CORES[i % len(CORES)]).lower()
             if cor not in CORES:
                 raise ErroConfig(f"BOARD_{n}_COR: use uma destas: {', '.join(CORES)}")
-            boards.append(Board(nome, colunas, sim_ou_nao(f"BOARD_{n}_ALERTA"), cor))
+            respostas = _lista(env.get(f"BOARD_{n}_RESPOSTAS", ""))
+            if fora := [r for r in respostas if r.casefold() not in map(str.casefold, colunas)]:
+                raise ErroConfig(f"BOARD_{n}_RESPOSTAS: {fora[0]} não está em BOARD_{n}_COLUNAS")
+            boards.append(Board(nome, colunas, sim_ou_nao(f"BOARD_{n}_ALERTA"), cor, respostas))
 
     navegador = (env.get("NAVEGADOR") or "chrome").lower().replace("padrao", "padrão")
     if navegador not in ("chrome", "padrão"):

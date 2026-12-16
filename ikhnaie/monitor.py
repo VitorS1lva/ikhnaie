@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from typing import Callable
 
 from . import caminhos, registro
-from .card import Card, do_jira, limpar
+from .card import Card, aviso_de_resposta, do_jira, limpar
 from .config import Config
 from .historico import descrever
 from .jira import Api, ErroJira, LimiteDeUso, NaoEncontrado, Quadro
@@ -30,15 +30,20 @@ class Situacao:
 
 
 class Estado:
-    """Por board, quando cada card teve o último aviso. Evita repetir e perder avisos."""
+    """Por board, quando cada card teve o último aviso, e a última resposta vista em cada card.
+
+    Evita repetir e perder avisos.
+    """
 
     def __init__(self, arquivo=caminhos.ESTADO) -> None:
         self._arquivo = arquivo
         self._boards: dict[str, dict[str, float]] = {}
+        self._respostas: dict[str, str] = {}  # id do card -> id do comentário
         try:
-            dados = json.loads(arquivo.read_text(encoding="utf-8"))["boards"]
+            dados = json.loads(arquivo.read_text(encoding="utf-8"))
             self._boards = {b: {str(i): float(t) for i, t in ids.items()}
-                            for b, ids in dados.items()}
+                            for b, ids in dados["boards"].items()}
+            self._respostas = {str(i): str(c) for i, c in dados.get("respostas", {}).items()}
         except FileNotFoundError:
             pass
         except (ValueError, KeyError, TypeError, AttributeError):
@@ -52,9 +57,26 @@ class Estado:
         if self._boards.get(board) == avisos:
             return
         self._boards[board] = dict(avisos)
+        self._salvar()
+
+    def resposta(self, card: str) -> str:
+        return self._respostas.get(card, "")
+
+    def gravar_resposta(self, card: str, comentario: str) -> None:
+        self._respostas[card] = comentario
+        self._salvar()
+
+    def esquecer_respostas(self, menos: set[str]) -> None:
+        """Dos cards que saíram dos boards."""
+        restam = {i: c for i, c in self._respostas.items() if i in menos}
+        if restam != self._respostas:
+            self._respostas = restam
+            self._salvar()
+
+    def _salvar(self) -> None:
         self._arquivo.parent.mkdir(parents=True, exist_ok=True)
         temp = self._arquivo.with_suffix(".tmp")
-        temp.write_text(json.dumps({"boards": self._boards}), encoding="utf-8")
+        temp.write_text(json.dumps({"boards": self._boards, "respostas": self._respostas}), encoding="utf-8")
         os.replace(temp, self._arquivo)
 
 
@@ -180,7 +202,7 @@ class Monitor(threading.Thread):
     def _consultar(self) -> None:
         if not self._conectado:
             self._conectar()
-        brutos = [self._api.buscar(q.jql) for q in self._quadros]
+        brutos = [self._api.buscar(q.jql, bool(q.respostas)) for q in self._quadros]
         if not any(brutos):
             # Com token expirado o Jira pode responder "vazio" em vez de erro
             self._api.eu()
@@ -193,9 +215,10 @@ class Monitor(threading.Thread):
             self._ao_atualizar()
         for board, quadro, issues, situacao in zip(self._cfg.boards, self._quadros, brutos, novos):
             self._avisar_do(quadro, issues, situacao.cards, board.alerta)
+        self._estado.esquecer_respostas({c.id for b in novos for c in b.cards})
 
     def _avisar_do(self, quadro: Quadro, issues: list[dict], cards: tuple[Card, ...],
-                   alerta: bool) -> None:
+                   alerta_do_board: bool) -> None:
         chave = hashlib.sha256("\n".join(
             (self._cfg.site, self._eu, quadro.jql)).encode()).hexdigest()[:16]
         agora = self._relogio()
@@ -204,12 +227,14 @@ class Monitor(threading.Thread):
             # Primeira vez: não despeja popups do que já existe, mas passa a lembrar deles
             self._estado.gravar(chave, {c.id: agora for c in cards})
             log.info("%s: %d card(s) nas colunas monitoradas", quadro.nome, len(cards))
+            self._avisar_respostas(quadro, cards, popup=False)
             return
         avisos = {c.id: vistos[c.id] for c in cards if c.id in vistos}
         self._estado.gravar(chave, avisos)
         log.log(registro.TRACE, "%s: %d card(s), %d novo(s)", quadro.nome, len(cards),
                 len(cards) - len(avisos))
         for issue, card in zip(issues, cards):
+            alerta = alerta_do_board and not card.acompanha
             if card.id not in avisos:
                 log.info("Card novo em %s: %s", quadro.nome, card.titulo, extra=no_historico(
                     f"Card novo em {quadro.nome}: {descrever(card)}", card))
@@ -227,12 +252,27 @@ class Monitor(threading.Thread):
             # Sem alerta também conta como avisado: ao religar, nada chega acumulado
             avisos[card.id] = agora
             self._estado.gravar(chave, avisos)
+        self._avisar_respostas(quadro, cards)
+
+    def _avisar_respostas(self, quadro: Quadro, cards: tuple[Card, ...],
+                          popup: bool = True) -> None:
+        """Uma vez por comentário. Vale mesmo com o board sem alerta: é para isso que serve."""
+        for card in cards:
+            if not card.respondido or self._estado.resposta(card.id) == card.comentario.id:
+                continue
+            c = card.comentario
+            log.info("%s respondeu em %s", c.autor, card.titulo,
+                     extra=no_historico(f"{c.autor} respondeu: {c.texto}", card))
+            if popup:
+                self._ao_avisar(aviso_de_resposta(card))
+            self._estado.gravar_resposta(card.id, c.id)
 
     def _montar(self, issue: dict, quadro: Quadro) -> Card:
         try:
             status = str(issue["fields"]["status"]["id"])
-            return replace(do_jira(issue, self._cfg.site, quadro.colunas.get(status, ""),
-                                   self._eu), origem=quadro.nome)
+            coluna = quadro.colunas.get(status, "")
+            return replace(do_jira(issue, self._cfg.site, coluna, self._eu,
+                                   coluna in quadro.respostas), origem=quadro.nome)
         except Exception:
             # Formato inesperado não pode travar a fila nem esconder o card
             log.exception("Não consegui interpretar o card %s", issue.get("id"))

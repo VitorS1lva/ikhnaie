@@ -21,10 +21,18 @@ class TestConfig(unittest.TestCase):
     def test_exemplo_equivale_aos_padroes(self):
         c = carregar(caminhos.CONFIG_EXEMPLO)
         self.assertEqual(replace(c, boards=()), Config())
-        self.assertEqual(c.boards, (Board("Suporte", ("Primeira resposta", "A Fazer")),
-                                    Board("Melhorias e estabilização",
-                                          ("A Fazer", "Em desenvolvimento"), False, "verde")))
+        self.assertEqual(c.boards, (
+            Board("Bloqueios", ("Aguardando cliente", "Bloqueado"), False, "amarelo",
+                  ("Aguardando cliente",)),
+            Board("Suporte", ("Primeira resposta", "A Fazer")),
+            Board("Melhorias e estabilização", ("A Fazer", "Em desenvolvimento"), False, "verde")))
         self.assertEqual(c.pendencias, ["JIRA_SITE", "JIRA_EMAIL", "JIRA_TOKEN"])
+
+    def test_coluna_de_respostas_precisa_ser_monitorada(self):
+        base = "BOARD_1_NOME=S\nBOARD_1_COLUNAS=A, B\nBOARD_1_RESPOSTAS="
+        self.assertEqual(self.ler(base + "b").boards[0].respostas, ("b",))
+        with self.assertRaises(ErroConfig):
+            self.ler(base + "C")
 
     def test_cor_do_board_tem_padrao(self):
         c = self.ler("BOARD_1_NOME=S\nBOARD_1_COLUNAS=A\nBOARD_3_NOME=M\nBOARD_3_COLUNAS=A\n")

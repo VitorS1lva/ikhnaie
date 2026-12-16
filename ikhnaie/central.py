@@ -65,13 +65,14 @@ def registrar() -> None:
 
 def montar(card: Card) -> str:
     """XML da notificação. O texto do card vem de terceiros e vai sempre escapado."""
+    titulo = f"{card.autor} respondeu: {card.titulo}" if card.resposta else card.titulo
     coluna = " • ".join(p for p in (card.origem, card.coluna, card.responsavel) if p)
     texto = " ".join(card.texto.split())
     if len(texto) > TEXTO_MAX:
         texto = texto[:TEXTO_MAX - 1] + "…"
     abrir = (f' activationType="protocol" launch={quoteattr(f"{ENDERECO}:{card.id}")}'
              if card.id else "")
-    linhas = "".join(f"<text>{escape(t)}</text>" for t in (card.titulo, coluna, texto) if t)
+    linhas = "".join(f"<text>{escape(t)}</text>" for t in (titulo, coluna, texto) if t)
     return (f'<toast{abrir}><visual><binding template="ToastGeneric">{linhas}</binding></visual>'
             '<audio silent="true"/></toast>')
 
