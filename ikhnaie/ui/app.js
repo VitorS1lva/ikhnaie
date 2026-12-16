@@ -12,12 +12,16 @@ const ICONES = {
   imagem: "M4 5h16v14H4ZM4 16l5-5 4 4 2-2 5 5M15.5 9.5h.01",
   relogio: "M12 7.5V12l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
   busca: "M20 20l-4.4-4.4M17.5 10.75a6.75 6.75 0 1 1-13.5 0 6.75 6.75 0 0 1 13.5 0Z",
+  atualizar: "M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6",
   pasta: "M3 6.5h6l2 2.5h10v10H3Z",
 };
 
 const IMAGENS_MAX = 5, LADO_MAX = 1568; // acima desse tamanho o Claude reduz a imagem de qualquer forma
 let uso = {};
 let estado = null, conversas = [], aberta = null, cardAberto = null, encerrado = false;
+let ficha = null; // o card aberto, com campos, comentários e movimentos
+let edicao = null; // o campo de texto ou a pessoa que está sendo alterada: { campo, ... }
+const escritos = new Map(); // textos ainda não enviados ao Jira, por card e campo
 const rascunhos = new Map(), anexos = new Map();
 const recolhidos = new Map(); // o que quem usa abriu ou fechou, para não voltar ao redesenhar
 
@@ -95,7 +99,8 @@ const respostas = (b) => b.cards.filter((c) => c.respondido).length;
 function desenharLateral() {
   const r = rota();
   $("#boards").replaceChildren(...estado.boards.map((b, i) => el("li", {},
-    el("a", { classe: "item", href: `#board/${i}`, "aria-current": r.nome === "board" && +r.alvo === i ? "page" : null },
+    el("a", { classe: "item", href: `#board/${i}`, "aria-current": r.nome === "board" && +r.alvo === i ? "page" : null,
+      ...soltar((status) => status in b.status, b.nome) },
       el("span", { classe: `marcador ${b.cor}` }), el("span", { classe: "texto" }, b.nome),
       respostas(b) ? el("span", { classe: "respostas", title: "Respostas para você ver", "aria-label": quantos(respostas(b), "resposta", "respostas") }, String(respostas(b))) : null,
       el("span", { classe: "numero" }, String(b.cards.length))))));
@@ -157,32 +162,55 @@ function desenharBoard(i) {
   if (estado.pendencias.length) return desenharBoasVindas();
   const b = estado.boards[i];
   if (!b) return void (location.hash = "board/0");
-  const livres = b.cards.filter((c) => !c.meu).length, chegaram = respostas(b);
-  const alertas = b.alerta ? "Cards novos geram alerta." : b.respostas ? "Só as respostas geram alerta."
+  const livres = b.cards.filter((c) => !c.meu && !c.concluido).length, chegaram = respostas(b);
+  const alertas = b.alertas.length ? `Cards novos geram alerta em ${b.alertas.join(" e ")}.` : b.alerta ? "Cards novos geram alerta." : b.respostas ? "Só as respostas geram alerta."
     : "Sem alertas: os cards aparecem só aqui.";
   const colunas = [...b.colunas];
   // Um card que não pôde ser interpretado não tem coluna, mas não pode sumir
   const soltos = b.cards.filter((c) => !colunas.includes(c.coluna));
-  const pagina = el("div", { classe: "pagina" },
+  const pagina = el("div", { classe: "pagina quadro" },
     el("header", {}, el("h1", {}, el("span", { classe: `marcador ${b.cor}` }), b.nome), el("p", { classe: "sub" },
       `${quantos(b.cards.length, "card", "cards")}${livres ? `, ${livres} para pegar` : ""}${chegaram ? `, ${quantos(chegaram, "resposta", "respostas")} para ver` : ""}. ${alertas}`)),
     el("div", { classe: "colunas" },
       [...colunas.map((nome) => [nome, b.cards.filter((c) => c.coluna === nome)
         .sort((x, y) => y.respondido - x.respondido)]),
         ...(soltos.length ? [["Outros", soltos]] : [])].map(([nome, cards]) =>
-        el("section", { classe: "coluna" }, el("h2", {}, nome, el("span", {}, String(cards.length))),
+        el("section", { classe: "coluna", ...soltar((status) => b.status[status] === nome, nome) }, el("h2", {}, nome, el("span", {}, String(cards.length))),
           cards.length ? el("ul", {}, cards.map((c) => el("li", {}, cartao(c))))
             : el("p", { classe: "nada" }, "Nada por aqui.")))));
+  const rolagens = [".colunas", ".coluna ul"].map((s) => [s, [...document.querySelectorAll(s)].map((n) => [n.scrollLeft, n.scrollTop])]);
+  const mesma = $("#principal").dataset.rota === location.hash;
   trocarPrincipal(pagina);
+  if (mesma) for (const [s, lidas] of rolagens)
+    document.querySelectorAll(s).forEach((n, k) => lidas[k] && ([n.scrollLeft, n.scrollTop] = lidas[k]));
 }
+
+// Área que recebe um card arrastado. `aceita` diz quais status do Jira valem ali
+function soltar(aceita, nome) {
+  const marcar = (e, sim) => e.currentTarget.classList.toggle("alvo", sim);
+  return {
+    ondragover: (e) => { if (arrastado) { e.preventDefault(); marcar(e, true); } },
+    ondragleave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) marcar(e, false); },
+    ondrop: (e) => {
+      e.preventDefault();
+      marcar(e, false);
+      const c = arrastado && cardPorId(arrastado);
+      if (c && c.coluna !== nome) mover(c, aceita, nome);
+    },
+  };
+}
+
+let arrastado = null;
 
 const dono = (c) => el("span", { classe: `dono ${c.cor_dono}` }, c.meu ? "Com você" : c.responsavel || "Sem responsável");
 const etiqueta = (c, texto) => el("span", { classe: `prioridade ${c.cor_prioridade}`, title: "Prioridade" }, texto);
 
 function cartao(c) {
   const campo = (nome) => (c.campos.find(([r]) => r === nome) || [])[1];
-  return el("button", { type: "button", classe: `card${c.respondido ? " respondido" : ""}`, "aria-expanded": String(cardAberto === c.id),
-    onclick: () => abrirCard(cardAberto === c.id ? null : c.id) },
+  return el("button", { type: "button", classe: `card${c.respondido ? " respondido" : ""}`, "data-card": c.id, draggable: "true", "aria-haspopup": "dialog",
+    ondragstart: (e) => { arrastado = c.id; e.dataTransfer.setData("text/plain", c.chave); e.dataTransfer.effectAllowed = "move"; },
+    ondragend: () => { arrastado = null; },
+    onclick: () => abrirCard(c.id) },
     el("div", { classe: "chave" }, c.chave), el("div", { classe: "resumo" }, c.resumo || c.titulo),
     el("div", { classe: "metas" },
       dono(c), campo("Prioridade") && etiqueta(c, campo("Prioridade")),
@@ -202,52 +230,266 @@ function desenharBoasVindas() {
     el("div", { classe: "botoes" }, botao("Abrir configuração", () => pedir("config"), "principal")))));
 }
 
-// --- detalhe do card ---
+// --- card aberto ---
 
-function abrirCard(id) {
+async function abrirCard(id) {
+  if (cardAberto === id) return;
+  const anterior = cardAberto;
   cardAberto = id;
-  desenharDetalhe();
-  document.querySelectorAll(".card").forEach((n) => n.setAttribute("aria-expanded", "false"));
-  if (rota().nome === "board") desenharBoard(+rota().alvo);
-  if (id) $("#detalhe button").focus({ preventScroll: true });
+  ficha = edicao = null;
+  for (const s of [".lateral", "#principal"]) $(s).inert = !!id; // o foco não sai do card
+  desenharFicha();
+  if (!id) return void document.querySelector(`[data-card="${anterior}"]`)?.focus({ preventScroll: true });
+  $("#detalhe button").focus({ preventScroll: true });
+  const r = await pedir("card", { id });
+  if (cardAberto !== id) return;
+  if (r.erro) return abrirCard(null);
+  ficha = r.card;
+  desenharFicha();
 }
 
-function desenharDetalhe() {
-  const painel = $("#detalhe"), c = cardAberto && rota().nome !== "conversa" && cardPorId(cardAberto);
-  painel.hidden = !c;
-  if (!c) return painel.replaceChildren();
-  const rolagem = painel.dataset.id === c.id ? painel.querySelector(".corpo")?.scrollTop || 0 : 0;
-  painel.dataset.id = c.id;
-  const conversa = conversas.find((x) => x.id === c.id);
-  const semPasta = !estado.resolver;
-  const atrelar = async (e) => {
-    e.target.disabled = true;
-    e.target.textContent = "Atrelando…";
-    await pedir("atrelar", { id: c.id });
-    desenharDetalhe();
+// Busca de novo sem atrapalhar quem está escrevendo
+async function atualizarFicha() {
+  const id = cardAberto, ocupado = () => edicao || $("dialog[open]") || $("#detalhe").querySelector("textarea:focus, input:focus, select:focus");
+  if (!id || !ficha || ocupado()) return;
+  const r = await pedir("card", { id });
+  if (cardAberto !== id || r.erro || ocupado() || JSON.stringify(r.card) === JSON.stringify(ficha)) return;
+  ficha = r.card;
+  desenharFicha();
+}
+setInterval(() => { if (!document.hidden && !encerrado) atualizarFicha(); }, 60000);
+
+async function alterar(cmd, dados) {
+  const id = ficha.id, r = await pedir(cmd, { id, ...dados });
+  if (r.card && cardAberto === id) ficha = r.card;
+  return !r.erro;
+}
+
+function encerrarEdicao() {
+  const campo = edicao?.campo;
+  edicao = null;
+  desenharFicha();
+  document.querySelector(`#detalhe [data-campo="${campo}"]`)?.focus();
+}
+
+async function salvarCampo(campo, valor) {
+  const certo = await alterar("card_editar", { campo: campo.id, valor, visto: campo.valor });
+  if (certo) {
+    escritos.delete(`${ficha?.id}/${campo.id}`);
+    avisar(`${campo.nome}: salvo no Jira.`);
+    if (edicao?.campo === campo.id) encerrarEdicao();
+    else desenharFicha();
+  } else if (edicao?.campo !== campo.id) desenharFicha(); // volta ao valor de antes
+  return certo;
+}
+
+const escolhas = (campo, opcoes, valor, aoMudar, extra = {}) => {
+  const no = el("select", { "aria-label": campo.nome, onchange: () => aoMudar(no.value), ...extra },
+    el("option", { value: "" }, "Nenhum"), opcoes.map((o) => el("option", { value: o.id, selected: o.id === valor }, o.nome)));
+  return no;
+};
+
+// Controle para um valor curto. `aoMudar` recebe o valor novo, já no formato do daemon
+function controle(campo, valor, aoMudar) {
+  if (campo.tipo === "opcao") return escolhas(campo, campo.opcoes, valor, aoMudar);
+  if (campo.tipo === "opcao_dupla") {
+    const filhas = campo.opcoes.find((o) => o.id === valor[0])?.filhas || [];
+    const caixa = el("div", {}, escolhas(campo, campo.opcoes, valor[0], (v) => {
+      caixa.replaceWith(controle(campo, [v, ""], aoMudar));
+      aoMudar([v, ""]);
+    }), filhas.length ? escolhas(campo, filhas, valor[1], (v) => aoMudar([valor[0], v])) : null);
+    return caixa;
+  }
+  const no = el("input", { "aria-label": campo.nome, value: valor ?? "", placeholder: "Nenhum", maxlength: 255,
+    type: { numero: "number", data: "date" }[campo.tipo] || "text", step: campo.tipo === "numero" ? "any" : null,
+    // Ao sair do campo, e não a cada tecla: uma data pela metade já é válida
+    onblur: () => {
+      if (!no.validity.valid) return;
+      const novo = campo.tipo === "numero" ? (no.value === "" ? null : +no.value) : no.value;
+      if (novo !== valor) aoMudar((valor = novo));
+    },
+    onkeydown: (e) => {
+      if (e.key === "Escape") no.value = valor ?? ""; // desiste da mudança
+      if (e.key === "Enter") no.blur();
+    } });
+  return no;
+}
+
+function escolherPessoa(campo, aoEscolher) {
+  const lista = el("div", { classe: "pessoas" }, el("button", { type: "button", disabled: true }, "Procurando…"));
+  let vez = 0, espera;
+  const procurar = async () => {
+    const minha = ++vez, r = await pedir("card_pessoas", { id: ficha.id, busca: busca.value.trim() });
+    if (minha !== vez || r.erro) return;
+    const fixas = busca.value.trim() ? [] : [{ id: "eu", nome: "Eu" }, ...(campo.valor ? [{ id: "", nome: "Ninguém" }] : [])];
+    const pessoas = [...fixas, ...r.pessoas.filter((p) => !fixas.length || !p.eu)];
+    lista.replaceChildren(...(pessoas.length ? pessoas.map((p) => el("button", { type: "button", onclick: () => aoEscolher(p.id, p.nome) }, p.nome))
+      : [el("button", { type: "button", disabled: true }, "Ninguém com esse nome.")]));
   };
-  painel.replaceChildren(
-    el("div", { classe: "topo" }, el("span", {}, c.chave),
-      el("button", { type: "button", classe: "icone", "aria-label": "Fechar detalhes", onclick: () => abrirCard(null) }, icone("fechar"))),
-    el("div", { classe: "corpo" }, el("h2", {}, c.resumo || c.titulo),
-      el("dl", {}, [...c.campos, ["Relator", c.autor], ["Criado em", c.quando]].filter(([, v]) => v)
-        .flatMap(([r, v]) => [el("dt", {}, r),
-          el("dd", {}, r === "Responsável" ? dono(c) : r === "Prioridade" ? etiqueta(c, v) : v)])),
-      c.comentario && el("div", { classe: `comentario${c.respondido ? " respondido" : ""}` },
-        el("strong", {}, c.respondido ? situacaoDaResposta(c) : "Seu último comentário"),
-        el("span", {}, c.comentario.quando), el("p", {}, c.comentario.texto)),
-      el("div", { classe: "descricao" }, c.texto || "Sem descrição."),
-      el("div", { classe: "ligacoes" }, c.links.map(([rotulo], i) =>
-        el("button", { type: "button", classe: "ligacao", onclick: () => pedir("link", { id: c.id, link: i }) }, rotulo)))),
-    el("div", { classe: "acoes" },
-      conversa && conversa.estado !== "encerrada"
-        ? botao("Abrir conversa com o Claude", () => (location.hash = `conversa/${c.id}`), "principal")
-        : [botao("Resolver com o Claude", () => pedir("resolver", { id: c.id }), "principal", { disabled: semPasta }),
-          botao("Resolver dando contexto", () => pedir("resolver_contexto", { id: c.id }), "", { disabled: semPasta })],
-      semPasta && el("p", { classe: "nada" }, "Para usar o Claude, preencha RESOLVER_PASTA na configuração."),
-      el("div", { classe: "dupla" }, !c.meu && botao("Atrelar a mim", atrelar),
-        botao("Abrir no Jira", () => pedir("abrir", { id: c.id })))));
-  painel.querySelector(".corpo").scrollTop = rolagem;
+  const busca = el("input", { "aria-label": `Procurar pessoa para ${campo.nome}`, placeholder: "Nome da pessoa",
+    oninput: () => { clearTimeout(espera); espera = setTimeout(procurar, 250); } });
+  procurar();
+  return el("div", {}, busca, lista);
+}
+
+function valorDoLado(campo) {
+  if (!campo.editavel) return campo.rotulo || campo.valor;
+  if (campo.tipo !== "pessoa") return controle(campo, campo.valor, (v) => {
+    // A segunda lista depende da primeira: espera a escolha dela
+    if (campo.tipo === "opcao_dupla" && v[0] && !v[1] && campo.opcoes.find((o) => o.id === v[0])?.filhas.length) return;
+    salvarCampo(campo, v);
+  });
+  if (edicao?.campo === campo.id) return escolherPessoa(campo, (v) => salvarCampo(campo, v));
+  return el("button", { type: "button", classe: `editavel${campo.valor ? "" : " vazio"}`, "data-campo": campo.id,
+    onclick: () => { edicao = { campo: campo.id }; desenharFicha(); $("#detalhe .pessoas").previousSibling.focus(); } }, campo.rotulo || "Ninguém");
+}
+
+function textoLongo(campo) {
+  const chave = `${ficha.id}/${campo.id}`;
+  if (edicao?.campo !== campo.id) {
+    const pendente = escritos.has(chave);
+    return el("section", {}, el("h3", {}, campo.nome), el("button", { type: "button", "data-campo": campo.id,
+      classe: `editavel longo${campo.valor ? "" : " vazio"}`,
+      onclick: () => {
+        if (getSelection().toString()) return; // estava copiando um trecho
+        edicao = { campo: campo.id };
+        desenharFicha();
+        $("#detalhe textarea[data-edicao]").focus();
+      } }, campo.valor || "Clique para preencher"), pendente && el("small", {}, "Há um texto seu ainda não salvo aqui."));
+  }
+  const area = el("textarea", { "aria-label": campo.nome, "data-edicao": "", rows: Math.min(14, campo.valor.split("\n").length + 2),
+    oninput: () => escritos.set(chave, area.value) });
+  area.value = escritos.get(chave) ?? campo.valor;
+  const salvar = botao("Salvar", async () => {
+    salvar.disabled = true;
+    if (!(await salvarCampo(campo, area.value))) salvar.disabled = false;
+  }, "principal");
+  return el("section", {}, el("h3", {}, campo.nome), area,
+    campo.formatado && el("small", {}, "Este texto tem formatação no Jira (listas, negrito ou imagens). Salvar por aqui deixa só o texto."),
+    el("div", { classe: "botoes" }, salvar, botao("Cancelar", () => { escritos.delete(chave); encerrarEdicao(); })));
+}
+
+function secaoDeComentarios(f) {
+  const chave = `${f.id}/comentario`;
+  const area = el("textarea", { classe: "curta", "aria-label": "Novo comentário", placeholder: "Escreva um comentário",
+    oninput: () => { escritos.set(chave, area.value); enviar.disabled = !area.value.trim(); } });
+  area.value = escritos.get(chave) || "";
+  const enviar = botao("Comentar", async () => {
+    enviar.disabled = area.disabled = true; // um segundo clique publicaria duas vezes
+    const certo = await alterar("card_comentar", { texto: area.value });
+    if (certo) {
+      escritos.delete(chave);
+      avisar("Comentário publicado no Jira.");
+      desenharFicha();
+    } else enviar.disabled = area.disabled = false;
+  }, "principal", { disabled: !area.value.trim() });
+  return el("section", { classe: "comentarios" }, el("h3", {}, "Comentários", el("span", {}, String(f.comentarios_total))),
+    area, el("div", { classe: "botoes" }, enviar),
+    el("ul", {}, f.comentarios.map((c) => el("li", {}, el("strong", {}, c.meu ? "Você" : c.autor),
+      el("span", {}, c.quando + (c.editado ? " (editado)" : "")), el("p", {}, c.texto)))),
+    f.comentarios.length < f.comentarios_total && el("p", { classe: "nada" }, `Mostrando os ${f.comentarios.length} mais recentes. Abra no Jira para ver todos.`));
+}
+
+function desenharFicha() {
+  const painel = $("#detalhe"), f = ficha, c = f || (cardAberto && cardPorId(cardAberto));
+  painel.hidden = !cardAberto;
+  if (!cardAberto) return painel.replaceChildren();
+  const rolagens = [".ficha-texto", ".ficha-lado", ".ficha-corpo"].map((s) => painel.querySelector(s)?.scrollTop || 0);
+  const conversa = conversas.find((x) => x.id === cardAberto), semPasta = !estado.resolver;
+  const irPara = (cmd) => pedir(cmd, { id: cardAberto });
+  const longos = f ? f.campos.filter((x) => x.tipo === "texto_longo") : [];
+  painel.onmousedown = (e) => { if (e.target === painel) abrirCard(null); };
+  painel.replaceChildren(el("div", { classe: "folha" },
+    el("div", { classe: "topo" }, el("b", {}, c ? c.chave : "Card"), f && el("span", {}, f.tipo_do_card),
+      el("button", { type: "button", classe: "icone", "aria-label": "Fechar o card", onclick: () => abrirCard(null) }, icone("fechar"))),
+    !c ? el("p", { classe: "nada ficha-texto" }, "Carregando…") : el("div", { classe: "ficha-corpo" },
+      el("div", { classe: "ficha-texto" }, el("h2", {}, c.resumo || c.titulo),
+        el("section", {}, el("h3", {}, "Descrição"), el("div", { classe: `longo${c.texto ? "" : " vazio"}` }, c.texto || "Sem descrição."),
+          c.links.length ? el("div", { classe: "ligacoes" }, c.links.map(([rotulo], i) =>
+            el("button", { type: "button", classe: "ligacao", onclick: () => pedir("link", { id: c.id, link: i }) }, rotulo))) : null),
+        longos.map(textoLongo),
+        f ? secaoDeComentarios(f) : el("p", { classe: "nada" }, "Carregando campos e comentários…")),
+      el("div", { classe: "ficha-lado" },
+        f && el("button", { type: "button", classe: "situacao-do-card", onclick: () => mover(f) }, f.status.nome, el("span", {}, "Mover")),
+        f && el("dl", {}, f.campos.filter((x) => x.tipo !== "texto_longo").flatMap((x) => [el("dt", {}, x.nome), el("dd", {}, valorDoLado(x))]),
+          [["Relator", f.relator], ["Criado em", f.criado]].filter(([, v]) => v).flatMap(([r, v]) => [el("dt", {}, r), el("dd", { classe: "fixo" }, v)])),
+        el("div", { classe: "ficha-acoes" },
+          conversa && conversa.estado !== "encerrada"
+            ? botao("Abrir conversa com o Claude", () => (location.hash = `conversa/${c.id}`), "principal")
+            : [botao("Resolver com o Claude", () => irPara("resolver"), "principal", { disabled: semPasta }),
+              botao("Resolver dando contexto", () => irPara("resolver_contexto"), "", { disabled: semPasta })],
+          semPasta && el("p", { classe: "nada" }, "Para usar o Claude, preencha RESOLVER_PASTA na configuração."),
+          botao("Abrir no Jira", () => irPara("abrir")))))));
+  [".ficha-texto", ".ficha-lado", ".ficha-corpo"].forEach((s, i) => { const n = painel.querySelector(s); if (n) n.scrollTop = rolagens[i]; });
+}
+
+// Boards com o mesmo status podem separar os cards pelo tipo: na dúvida, vale o board em que o card já está
+function ondeFica(card, status) {
+  let boards = estado.boards.filter((b) => status in b.status);
+  if (boards.length > 1) boards = boards.filter((b) => b.cards.some((c) => c.id === card.id));
+  return boards.map((b) => (b.status[status] ? `${b.nome}, em ${b.status[status]}` : b.nome)).join("; ");
+}
+
+// Sem `aceita`, mostra todos os destinos. Com ela, só os da coluna ou do board em que o card foi solto
+async function mover(card, aceita = null, destino = "") {
+  const r = await pedir("card", { id: card.id });
+  if (r.erro) return;
+  const todos = r.card.movimentos, aqui = aceita ? todos.filter((m) => aceita(m.status)) : todos;
+  if (!aqui.length) {
+    const nomes = todos.map((m) => m.para).join(", ");
+    return avisar(`O fluxo do Jira não deixa ir de ${r.card.status.nome} para ${destino || "outro status"}. `
+      + (nomes ? `Dá para mover para: ${nomes}.` : ""), true);
+  }
+  const m = aqui.length === 1 && aceita ? aqui[0] : await escolherMovimento(card, aqui);
+  if (!m) return;
+  if (m.impedido.length) return avisar(`Este movimento pede ${m.impedido.join(", ")}, que só dá para preencher no Jira.`, true);
+  const campos = m.campos.length ? await preencherMovimento(card, m) : {};
+  if (!campos) return;
+  const no = document.querySelector(`[data-card="${card.id}"]`);
+  if (no) no.disabled = true;
+  const resposta = await pedir("card_mover", { id: card.id, movimento: m.id, campos });
+  if (no) no.disabled = false;
+  if (resposta.erro) return;
+  avisar(`${card.chave} movido para ${m.para}.`);
+  if (cardAberto === card.id) {
+    ficha = resposta.card;
+    desenharFicha();
+  }
+}
+
+async function abrirDialogo(...conteudo) {
+  const d = $("#dialogo");
+  d.classList.add("mover");
+  d.replaceChildren(...conteudo);
+  d.returnValue = "";
+  d.showModal();
+  await new Promise((r) => d.addEventListener("close", r, { once: true }));
+  d.classList.remove("mover");
+  return d.returnValue;
+}
+
+async function escolherMovimento(card, movimentos) {
+  const id = await abrirDialogo(el("h2", {}, `Mover ${card.chave}`), el("p", {}, "Os destinos são os que o fluxo do Jira permite agora."),
+    el("div", { classe: "movimentos" }, movimentos.map((m) => el("button", { type: "button", onclick: () => $("#dialogo").close(m.id) },
+      el("b", {}, m.para), el("span", {}, ondeFica(card, m.status) || m.nome)))),
+    el("div", { classe: "botoes" }, botao("Voltar", () => $("#dialogo").close(""))));
+  return movimentos.find((m) => m.id === id);
+}
+
+async function preencherMovimento(card, m) {
+  const valores = {}, editaveis = m.campos.filter((c) => c.tipo !== "pessoa");
+  const linhas = editaveis.map((c) => {
+    const guardar = (v) => { valores[c.id] = v; };
+    let no;
+    if (c.tipo === "texto_longo") {
+      no = el("textarea", { oninput: () => guardar(no.value) });
+      no.value = c.valor;
+    } else no = controle(c, c.valor, guardar);
+    return el("label", {}, c.nome + (c.obrigatorio ? " (obrigatório)" : ""), no);
+  });
+  const ok = await abrirDialogo(el("h2", {}, `${card.chave}: mover para ${m.para}`), el("p", {}, "O Jira pede estes campos neste movimento."), ...linhas,
+    el("div", { classe: "botoes" }, botao("Voltar", () => $("#dialogo").close("")), botao("Mover", () => $("#dialogo").close("sim"), "principal")));
+  return ok === "sim" ? valores : null;
 }
 
 // --- conversa ---
@@ -741,7 +983,8 @@ function navegar() {
   const r = rota();
   if (r.nome !== "conversa") aberta = null;
   desenharLateral();
-  desenharDetalhe();
+  if (r.nome === "conversa") abrirCard(null);
+  else atualizarFicha();
   if (r.nome === "conversa") abrirConversa(r.alvo);
   else if (r.nome === "ajustes") desenharAjustes();
   else if (r.nome === "historico") desenharHistorico();
@@ -760,7 +1003,7 @@ function receber(msg) {
       if (rota().nome === "conversa" && aberta) desenharLateral();
       else if (rota().nome === "historico" && $("#eventos")) { // nem perder a página em que se está
         desenharLateral();
-        desenharDetalhe();
+        atualizarFicha();
       }
       else navegar();
       break;
@@ -777,7 +1020,7 @@ function receber(msg) {
       const { tipo, pendente, versao, ...resumo } = msg;
       conversas = [resumo, ...conversas.filter((c) => c.id !== msg.id)].sort((a, b) => b.quando - a.quando);
       desenharLateral();
-      desenharDetalhe();
+      if (cardAberto === msg.id) atualizarFicha();
       if (aberta?.id === msg.id) receberDaConversa(msg);
       break;
     }
@@ -802,10 +1045,21 @@ function receber(msg) {
 $("#trocar-tema").addEventListener("click", () => pedir("tema", { tema: estado.tema_em_uso === "escuro" ? "claro" : "escuro" }));
 $("#uso").addEventListener("click", () => pedir("uso"));
 $("#situacao").addEventListener("click", () => (estado.pausado ? pedir("retomar") : (location.hash = "ajustes")));
+$("#atualizar").append(icone("atualizar"));
+$("#atualizar").addEventListener("click", async (e) => {
+  const b = e.currentTarget;
+  b.disabled = true;
+  b.classList.add("girando");
+  await pedir("atualizar");
+  b.disabled = false;
+  b.classList.remove("girando");
+});
 $("#ir-historico").append(icone("relogio"), el("span", { classe: "texto" }, "Histórico"));
 addEventListener("hashchange", navegar);
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && cardAberto && !$("dialog[open]")) abrirCard(null);
+  if (e.key !== "Escape" || !cardAberto || $("dialog[open]")) return;
+  if (edicao) encerrarEdicao();
+  else abrirCard(null);
 });
 
 const fonte = new EventSource("/eventos");

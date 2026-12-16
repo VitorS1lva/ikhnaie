@@ -37,7 +37,7 @@ class Servidor(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(dados)
 
-    do_GET = do_PUT = responder
+    do_GET = do_PUT = do_POST = responder
 
 
 class TestApi(unittest.TestCase):
@@ -86,6 +86,67 @@ class TestApi(unittest.TestCase):
         self.assertIn("Backlog, Primeira resposta, A Fazer", str(e.exception))
         with self.assertRaises(ErroJira):
             self.api.quadro(Board("Outro", ("A Fazer",)), ())
+
+    def test_todas_as_colunas(self):
+        Servidor.respostas = {
+            "board": (200, {}, {"values": [{"id": 5, "name": "Suporte"}], "isLast": True}),
+            "configuration": (200, {}, CONFIG_BOARD)}
+        q = self.api.quadro(Board("Suporte", ("Todas",), alertas=("a fazer",)), ())
+        self.assertEqual(list(dict.fromkeys(q.colunas.values()))[-2:],
+                         ["Primeira resposta", "A Fazer"])
+        self.assertIn("statusCategoryChangedDate >= -14d", q.jql)
+        self.assertEqual(q.alertas, ("A Fazer",))
+        with self.assertRaises(ErroJira):
+            self.api.quadro(Board("Suporte", ("todas",), alertas=("Nada",)), ())
+
+    def completo(self, **campos):
+        Servidor.pedidos.clear()
+        Servidor.respostas = {
+            "7": (200, {}, {"id": "7", "key": "A-7", "fields": {
+                "status": {"id": "1", "name": "Fazendo"}, "tam": {"id": "11", "value": "P"},
+                **campos},
+                "editmeta": {"fields": {
+                    "tam": {"name": "Tamanho", "schema": {"type": "option"}, "allowedValues": [
+                        {"id": "11", "value": "P"}, {"id": "12", "value": "M"}]}}},
+                "transitions": [{"id": "90", "name": "Bloquear", "to": {"id": "2",
+                                 "name": "Bloqueado"}, "fields": {"mot": {
+                                     "name": "Motivo", "required": True,
+                                     "schema": {"type": "option"},
+                                     "allowedValues": [{"id": "5", "value": "Cliente"}]}}}]}),
+            "comment": (201, {}, {"id": "1"}), "transitions": (204, {}, None)}
+
+    def escritas(self):
+        return [(p[0], p[1].split("/")[-1], p[4]) for p in Servidor.pedidos if p[0] != "GET"]
+
+    def test_editar_campo(self):
+        self.completo()
+        self.assertEqual(self.api.editar("7", "tam", "12", "11"), "Tamanho")
+        self.assertEqual(self.escritas(), [("PUT", "7", {"fields": {"tam": {"id": "12"}}})])
+        for campo, valor, visto in (("tam", "12", ""), ("tam", "99", "11"), ("outro", "x", "")):
+            self.completo()
+            with self.subTest((campo, valor)), self.assertRaises((ErroJira, ValueError)):
+                self.api.editar("7", campo, valor, visto)
+            self.assertEqual(self.escritas(), [])
+
+    def test_mover_com_os_campos_da_tela(self):
+        self.completo()
+        self.assertEqual(self.api.mover("7", "90", {"mot": "5"}), "Bloqueado")
+        self.assertEqual(self.escritas(), [("POST", "transitions", {
+            "transition": {"id": "90"}, "fields": {"mot": {"id": "5"}}})])
+        for transicao, valores in (("90", {}), ("91", {"mot": "5"})):
+            self.completo()
+            with self.subTest(transicao), self.assertRaises(ErroJira):
+                self.api.mover("7", transicao, valores)
+            self.assertEqual(self.escritas(), [])
+
+    def test_comentar(self):
+        self.completo()
+        self.api.comentar("7", " oi ")
+        self.assertEqual(self.escritas()[0][2]["body"]["content"],
+                         [{"type": "paragraph", "content": [{"type": "text", "text": "oi"}]}])
+        with self.assertRaises(ValueError):
+            self.api.comentar("7", "  ")
+        self.assertEqual(len(self.escritas()), 1)
 
     def test_usuario_exige_nome_exato(self):
         Servidor.respostas = {"search": (200, {}, [{"accountId": "1", "displayName": "Rui Alves"},

@@ -10,9 +10,9 @@ CFG = Config(site="x.atlassian.net", email="a@b.c", token="t", outros=("IA",),
              boards=(Board("S", ("Fila",)), Board("M", ("Fila",))))
 
 
-def issue(id_, dono=None, comentarios=()):
+def issue(id_, dono=None, comentarios=(), status="3"):
     return {"id": str(id_), "key": f"A-{id_}", "fields": {
-        "summary": "s", "status": {"id": "3", "name": "x"},
+        "summary": "s", "status": {"id": status, "name": "x"},
         "created": "2026-12-15T10:00:00.000-0300",
         "assignee": dono and {"accountId": dono, "displayName": dono},
         "comment": {"total": len(comentarios), "comments": [
@@ -34,7 +34,8 @@ class ApiFalsa:
         return "ia"
 
     def quadro(self, board, outros):
-        return Quadro(board.nome, f"{board.nome} {board.colunas}", {"3": "Fila"}, board.respostas)
+        return Quadro(board.nome, f"{board.nome} {board.colunas}", {"3": "Fila", "4": "Feito"},
+                      board.respostas, board.alertas)
 
     def buscar(self, jql, comentarios=False):
         if self.erro:
@@ -123,6 +124,38 @@ class TestMonitor(unittest.TestCase):
         self.api.s = [issue(1, "eu", [(3, "Bia"), (4, "eu"), (5, "Bia")])]
         m.passo()
         self.assertEqual(self.avisos, ["A-1 resposta"] * 2)
+
+    def test_so_algumas_colunas_alertam(self):
+        m = self.novo(Config(**{**CFG.__dict__, "boards": (
+            Board("S", ("todas",), alertas=("Fila",)),)}))
+        m.passo()
+        self.api.s = [issue(1), issue(2, status="4")]
+        m.passo()
+        self.agora += 30 * 60
+        m.passo()
+        self.assertEqual(self.avisos, ["A-1", "A-1 lembrete"])
+        self.api.s = [issue(1, status="4"), issue(2)]  # um saiu da coluna e o outro entrou
+        m.passo()
+        self.assertEqual(self.avisos[2:], ["A-2"])
+        self.api.s = [issue(1), issue(2)]
+        m.passo()
+        self.assertEqual(self.avisos[3:], ["A-1"])
+        self.assertEqual(m.boards[0].colunas, ("Fila", "Feito"))
+
+    def test_nao_avisa_do_que_quem_usa_acabou_de_mover(self):
+        self.m.passo()
+        self.m.vou_alterar("1")
+        self.api.s = [issue(1), issue(2)]
+        self.m.passo()
+        self.assertEqual(self.avisos, ["A-2"])
+
+    def test_atualizar_espera_a_consulta_terminar(self):
+        self.m.start()
+        self.api.s = [issue(1)]
+        self.assertTrue(self.m.atualizar(10))
+        self.assertEqual(self.m.card("1").chave, "A-1")
+        self.api.erro = OSError("sem rede")
+        self.assertFalse(self.m.atualizar(10))
 
     def test_lembrete_desligado(self):
         m = self.novo(Config(**{**CFG.__dict__, "lembrete": 0}))

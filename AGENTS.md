@@ -35,9 +35,10 @@ Ikhnaie.bat ─> lancador ─> daemon ─┬─ monitor ─> card ─> popup
 | `ikhnaie/__main__.py` | Ponto de entrada e subcomandos |
 | `ikhnaie/lancador.py` | Sobe, troca e encerra o daemon; abre o Claude no terminal |
 | `ikhnaie/daemon.py` | Liga as partes e executa os pedidos da janela |
-| `ikhnaie/jira.py` | API do Jira: boards, busca, atribuição e erros |
+| `ikhnaie/jira.py` | API do Jira: boards, busca, leitura e alteração de cards, e erros |
 | `ikhnaie/monitor.py` | Ciclo de consulta, cards novos, lembretes e estado salvo |
 | `ikhnaie/card.py` | `Card` e conversão do Jira (inclusive ADF) para ele; sem rede e sem interface |
+| `ikhnaie/ficha.py` | O card completo: campos editáveis, comentários, movimentos e conversão para o formato do Jira; sem rede |
 | `ikhnaie/popup.py` | Janelas dos cards, ações, contador, pilha e fila |
 | `ikhnaie/central.py` | Central de notificações do Windows: guardar, retirar e registro |
 | `ikhnaie/atalho.py` | Cria o atalho `Ikhnaie.lnk`, com o ícone |
@@ -74,7 +75,11 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Conteúdo do Jira não é confiável.** Na interface ele entra só como texto, nunca como HTML (`innerHTML` é proibido por teste). Remova caracteres de controle e só abra links por `navegador.abrir`, que recusa o que não for página.
 - **Nenhum card se perde em silêncio.** O estado só avança depois que o card é entregue, e um card que não pôde ser interpretado ainda gera popup. A exceção é o board com `BOARD_n_ALERTA=não`, que quem usa escolheu ver só na janela. Nas colunas de `BOARD_n_RESPOSTAS`, o único aviso é o da resposta, com ou sem alerta no board.
 - **O popup não rouba o foco** da janela em uso (`WS_EX_NOACTIVATE`).
-- **A única escrita no Jira é atribuir o card a quem usa**, e só após o clique em "Atrelar a mim". Ela confere o responsável antes e não tira o card de outra pessoa. Qualquer nova escrita precisa de pedido explícito.
+- **O Jira só é alterado por uma ação explícita de quem usa:** atrelar, editar um campo, comentar ou mover. O Claude nunca escreve no Jira, e nada é gravado por conta própria. Qualquer novo tipo de escrita precisa de pedido explícito.
+  - "Atrelar a mim" não tira o card de outra pessoa. Trocar o responsável no card aberto pode, porque ali quem usa vê o nome e escolhe.
+  - `Api.editar` recebe o valor que estava na janela e recusa a gravação se o do Jira for outro.
+  - Não repita uma escrita sozinho quando o Jira não responder: ela pode ter sido feita, e o comentário sairia em dobro.
+  - Nunca teste escritas no Jira de verdade: use um servidor simulado.
 - **O Claude roda restrito** (`--restricted`, sem terminal, internet ou MCP), porque o texto do card é de terceiros. Não acrescente ferramentas sem rever esse risco. O card vai pela entrada padrão, nunca como argumento.
 - **Contexto não é card:** o que quem usa escreve na janela vai fora das marcas `<card>`, porque é confiável. Nunca misture os dois.
 - **Aprovação antes de agir:** o Claude só edita depois do plano aprovado, e push e merge pedem confirmação. Commit, push e merge são feitos pelo Ikhnaie, não pelo Claude.
@@ -94,6 +99,10 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 
 - **Consulta periódica em vez de webhook:** webhook exige administrador do Jira e um endereço público. O custo é um atraso de até `intervalo_segundos`.
 - **Comparar ids em vez de usar `updated` ou `created`:** um card antigo pode entrar no filtro hoje (ao ser atribuído, por exemplo), e um card que já estava nele pode ser editado. Só a comparação do conjunto separa os dois casos.
+- **Campos achados pelo nome:** os ids dos campos personalizados mudam de um Jira para outro. `ficha.campos` usa o `editmeta` do card, que traz também as opções e já diz o que aquele tipo de card tem.
+- **Movimentos vêm do fluxo do Jira:** não há lista de destinos no código. Cada movimento traz os campos da tela que o Jira abriria, e a janela os pede antes.
+- **Coluna sem alerta é lembrada com outra marca** (`monitor.FORA`): assim, um card que volta a uma coluna com alerta avisa de novo. Um card que quem usa acabou de mover pela janela não avisa por 10 minutos.
+- **Concluídos só dos últimos 14 dias** com `todas`: são centenas, e a consulta se repete a cada ciclo.
 - **Resposta é o último comentário não ser de quem usa:** comparar `updated` avisaria também de edições e mudanças de coluna. O estado guarda o id do último comentário avisado em cada card. A busca do Jira corta os comentários de cards longos; nesse caso, o último é pedido à parte.
 - **Lista vazia confere o acesso:** com token inválido, o Jira pode tratar a consulta como anônima e responder vazio em vez de erro.
 - **Redirecionamentos bloqueados e só `.atlassian.net`:** o `urllib` repassaria o token ao destino.

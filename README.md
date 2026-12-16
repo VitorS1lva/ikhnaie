@@ -9,7 +9,7 @@
 
 **Ikhnaie: fica de olho nos seus boards do Jira, avisa de cada card novo e ajuda você a resolvê-lo.**
 
-![Versão 1.0.7](https://img.shields.io/badge/vers%C3%A3o-1.0.7-011586?style=flat-square&labelColor=white)
+![Versão 1.0.8](https://img.shields.io/badge/vers%C3%A3o-1.0.8-011586?style=flat-square&labelColor=white)
 ![Windows 11](https://img.shields.io/badge/Windows-11-011586?style=flat-square&labelColor=white)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-011586?style=flat-square&labelColor=white)
 ![Jira Cloud](https://img.shields.io/badge/Jira-Cloud-011586?style=flat-square&labelColor=white)
@@ -95,7 +95,7 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 
 ## Β · Como usar
 
-Abra o **`Ikhnaie.bat`** ou o atalho. Ao abrir, a logo se desenha na tela e vai para o menu; um clique ou `Esc` pula a animação. À esquerda ficam o histórico, os boards e as conversas com o Claude. Cada board mostra, por coluna, os cards que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Clique em um card para ver os detalhes, atrelá-lo a você, abri-lo no Jira ou resolvê-lo com o Claude.
+Abra o **`Ikhnaie.bat`** ou o atalho. Ao abrir, a logo se desenha na tela e vai para o menu; um clique ou `Esc` pula a animação. À esquerda ficam o histórico, os boards e as conversas com o Claude. Cada board mostra, por coluna, os cards que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Clique em um card para [abri-lo por inteiro](#card), ou arraste-o para mudar de coluna. Com a janela estreita, no canto da tela, as colunas ficam uma sobre a outra.
 
 As cores dizem em que pé está cada card:
 
@@ -103,9 +103,30 @@ As cores dizem em que pé está cada card:
 |---|---|---|---|---|
 | **Dono** | Você | Ninguém | Alguém de `OUTROS_RESPONSAVEIS` | |
 | **Prioridade** | | P1 e P2 | P3 e P4 | Qualquer outra |
-| **Board** | `BOARD_3` | `BOARD_2` | `BOARD_1` | |
+| **Board** | `BOARD_3` | `BOARD_2` | `BOARD_1` | `BOARD_4` |
 
 As cores dos boards podem ser trocadas no `.env`.
+
+<a id="card"></a>
+
+### O card
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/telas/card-escuro.png">
+  <img src="assets/telas/card-claro.png" alt="Card de exemplo aberto, com textos, comentários e campos" width="860">
+</picture>
+
+</div>
+
+O card abre como no Jira, e o que você muda nele é gravado lá na hora:
+
+- **Campos:** responsável, prioridade, data de entrega e os de `CAMPOS_DO_CARD` (tamanho, desenvolvedor, revisor, primeira resposta, problema, causa raiz e solução). Clique no valor para alterar. Um campo que o tipo do card não tem não aparece.
+- **Comentários:** leia todos e escreva o seu. Todos que têm acesso ao card no Jira veem o que você publica.
+- **Mover:** escolha o destino no botão com o status, ou arraste o card para outra coluna ou para o nome de um board no menu. Só aparecem os destinos que o fluxo do Jira permite. Se o Jira pedir campos no movimento, como o motivo do bloqueio, o Ikhnaie pede também.
+
+Se alguém tiver mudado o mesmo campo no Jira enquanto o card estava aberto, o Ikhnaie não grava por cima e mostra o valor novo. Textos com formatação, como listas e negrito, ficam só com o texto ao serem salvos por aqui.
 
 ### Quando alguém responde
 
@@ -266,7 +287,7 @@ Ikhnaie.bat ─► daemon (fundo) ◄──► Jira
                   └──► logs
 ```
 
-O daemon consulta os boards a cada 30 segundos e compara com a consulta anterior, por isso um card novo pode levar até esse tempo para aparecer. A única coisa que ele altera no Jira é o responsável do card, e só quando você escolhe **Atrelar a mim**.
+O daemon consulta os boards a cada 30 segundos e compara com a consulta anterior, por isso um card novo pode levar até esse tempo para aparecer. Para não esperar, use o botão de atualizar ao lado de **Boards**, no menu. Ele só altera o Jira quando você atrela, edita, comenta ou move um card. O Claude nunca altera o Jira.
 
 A janela é atendida pelo próprio Ikhnaie, em um endereço que só existe no seu PC e só abre com um código de uso único. Ela não carrega nada da internet.
 
@@ -302,15 +323,17 @@ Tudo fica no `.env`, criado a partir do [`.env.example`](.env.example). As mudan
 | Chave | Descrição |
 |---|---|
 | `BOARD_1_NOME` | Nome do board, igual ao do Jira (`Bloqueios`) |
-| `BOARD_1_COLUNAS` | Colunas monitoradas, separadas por vírgula (`Aguardando cliente, Bloqueado`) |
+| `BOARD_1_COLUNAS` | Colunas monitoradas, separadas por vírgula, ou `todas` (`Aguardando cliente, Bloqueado`) |
 | `BOARD_1_RESPOSTAS` | Das colunas acima, aquelas em que você espera alguém responder (`Aguardando cliente`) |
-| `BOARD_1_ALERTA` | `sim` mostra popup e lembretes; `não` deixa os cards só na janela (`não`) |
+| `BOARD_1_ALERTA` | `sim` mostra popup e lembretes; `não` deixa os cards só na janela; com nomes de colunas, só elas alertam (`não`) |
 | `BOARD_1_COR` | Cor do board: `vermelho`, `verde`, `amarelo` ou `azul` (`amarelo`) |
-| `BOARD_2_...` | `Suporte`, com `Primeira resposta` e `A Fazer`, alerta ligado e cor `vermelho` |
-| `BOARD_3_...` | `Melhorias e estabilização`, com `A Fazer` e `Em desenvolvimento`, sem alerta e cor `verde` |
+| `BOARD_2_...` | `Suporte`, com `todas` as colunas, alerta em `Primeira resposta, A Fazer` e cor `vermelho` |
+| `BOARD_3_...` | `Melhorias e estabilização`, com `todas` as colunas, sem alerta e cor `verde` |
+| `BOARD_4_...` | `Revisão, teste e deploy`, com `todas` as colunas, sem alerta e cor `azul` |
 | `OUTROS_RESPONSAVEIS` | Pessoas cujos cards também aparecem, separadas por vírgula |
+| `CAMPOS_DO_CARD` | Campos do card aberto, além dos que todo card tem (`Tamanho, Desenvolvedor, Revisor, Primeira resposta, Problema, Causa raiz, Solução`) |
 
-Para mais boards, continue a numeração: `BOARD_4_NOME`, `BOARD_4_COLUNAS`... Os boards e as colunas aparecem na janela na ordem do `.env`. Sem a linha `ALERTA`, o board avisa. Sem a linha `COR`, a cor segue a ordem dos boards.
+Para mais boards, continue a numeração: `BOARD_5_NOME`, `BOARD_5_COLUNAS`... Com `todas`, o que foi concluído há mais de 14 dias não aparece, como nos boards do Jira. Os boards e as colunas aparecem na janela na ordem do `.env`. Sem a linha `ALERTA`, o board avisa. Sem a linha `COR`, a cor segue a ordem dos boards.
 
 </details>
 

@@ -9,6 +9,9 @@ from pathlib import Path
 from . import caminhos, registro
 
 
+SIM_OU_NAO = ("sim", "não", "nao", "true", "false", "1", "0")
+CAMPOS_DO_CARD = ("Tamanho", "Desenvolvedor", "Revisor", "Primeira resposta", "Problema",
+                  "Causa raiz", "Solução")
 CORES = ("vermelho", "verde", "amarelo", "azul")
 
 
@@ -23,6 +26,11 @@ class Board:
     alerta: bool = True  # False = aparece só na janela
     cor: str = "vermelho"
     respostas: tuple[str, ...] = ()  # colunas em que só interessa quem comentou por último
+    alertas: tuple[str, ...] = ()  # se preenchido, só estas colunas alertam
+
+    @property
+    def todas(self) -> bool:
+        return [c.casefold() for c in self.colunas] == ["todas"]
 
 
 @dataclass(frozen=True)
@@ -32,6 +40,7 @@ class Config:
     token: str = ""
     boards: tuple[Board, ...] = ()
     outros: tuple[str, ...] = ()
+    campos: tuple[str, ...] = CAMPOS_DO_CARD  # além dos que todo card tem
     intervalo: int = 30
     lembrete: int = 30
     popup_segundos: int = 40
@@ -120,7 +129,7 @@ def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
 
     def sim_ou_nao(chave: str) -> bool:
         texto = (env.get(chave) or "sim").lower()
-        if texto not in ("sim", "não", "nao", "true", "false", "1", "0"):
+        if texto not in SIM_OU_NAO:
             raise ErroConfig(f"{chave}: use sim ou não")
         return texto in ("sim", "true", "1")
 
@@ -144,9 +153,18 @@ def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
             if cor not in CORES:
                 raise ErroConfig(f"BOARD_{n}_COR: use uma destas: {', '.join(CORES)}")
             respostas = _lista(env.get(f"BOARD_{n}_RESPOSTAS", ""))
-            if fora := [r for r in respostas if r.casefold() not in map(str.casefold, colunas)]:
-                raise ErroConfig(f"BOARD_{n}_RESPOSTAS: {fora[0]} não está em BOARD_{n}_COLUNAS")
-            boards.append(Board(nome, colunas, sim_ou_nao(f"BOARD_{n}_ALERTA"), cor, respostas))
+            alerta, alertas = env.get(f"BOARD_{n}_ALERTA") or "sim", ()
+            if alerta.lower() not in SIM_OU_NAO:
+                alertas = _lista(alerta)
+            board = Board(nome, colunas, bool(alertas) or sim_ou_nao(f"BOARD_{n}_ALERTA"), cor,
+                          respostas, alertas)
+            for chave, nomes in (("RESPOSTAS", respostas), ("ALERTA", alertas)):
+                # Com todas as colunas, a conferência é feita ao ler o board no Jira
+                fora = [r for r in nomes if r.casefold() not in map(str.casefold, colunas)]
+                if fora and not board.todas:
+                    raise ErroConfig(
+                        f"BOARD_{n}_{chave}: {fora[0]} não está em BOARD_{n}_COLUNAS")
+            boards.append(board)
 
     navegador = (env.get("NAVEGADOR") or "chrome").lower().replace("padrao", "padrão")
     if navegador not in ("chrome", "padrão"):
@@ -157,6 +175,7 @@ def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
     return Config(
         site=site, email=env.get("JIRA_EMAIL", ""), token=env.get("JIRA_TOKEN", ""),
         boards=tuple(boards), outros=_lista(env.get("OUTROS_RESPONSAVEIS", "")),
+        campos=_lista(env.get("CAMPOS_DO_CARD", ", ".join(CAMPOS_DO_CARD))),
         intervalo=numero("INTERVALO_SEGUNDOS", 30, 15, 3600),
         lembrete=numero("LEMBRETE_MINUTOS", 30, 0, 1440),
         popup_segundos=numero("POPUP_SEGUNDOS", 40, 5, 3600),

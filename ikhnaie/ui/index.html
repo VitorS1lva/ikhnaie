@@ -18,7 +18,10 @@
   </div>
   <div class="rolavel">
     <a class="item" id="ir-historico" href="#historico"></a>
-    <h2>Boards</h2>
+    <div class="titulo-boards">
+      <h2>Boards</h2>
+      <button id="atualizar" class="icone" type="button" title="Atualizar os boards" aria-label="Atualizar os boards"></button>
+    </div>
     <ul id="boards"></ul>
     <h2>Conversas</h2>
     <ul id="conversas"></ul>
@@ -33,7 +36,7 @@
   </div>
 </nav>
 <main id="principal" tabindex="-1"></main>
-<aside id="detalhe" aria-label="Detalhes do card" hidden></aside>
+<aside id="detalhe" role="dialog" aria-modal="true" aria-label="Detalhes do card" hidden></aside>
 <div id="avisos" role="status" aria-live="polite"></div>
 <dialog id="dialogo"></dialog>
 <script src="/abertura.js"></script>

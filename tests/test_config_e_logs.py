@@ -24,8 +24,9 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(c.boards, (
             Board("Bloqueios", ("Aguardando cliente", "Bloqueado"), False, "amarelo",
                   ("Aguardando cliente",)),
-            Board("Suporte", ("Primeira resposta", "A Fazer")),
-            Board("Melhorias e estabilização", ("A Fazer", "Em desenvolvimento"), False, "verde")))
+            Board("Suporte", ("todas",), alertas=("Primeira resposta", "A Fazer")),
+            Board("Melhorias e estabilização", ("todas",), False, "verde"),
+            Board("Revisão, teste e deploy", ("todas",), False, "azul")))
         self.assertEqual(c.pendencias, ["JIRA_SITE", "JIRA_EMAIL", "JIRA_TOKEN"])
 
     def test_coluna_de_respostas_precisa_ser_monitorada(self):
@@ -33,6 +34,14 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(self.ler(base + "b").boards[0].respostas, ("b",))
         with self.assertRaises(ErroConfig):
             self.ler(base + "C")
+
+    def test_alerta_pode_ser_so_de_algumas_colunas(self):
+        base = "BOARD_1_NOME=S\nBOARD_1_COLUNAS="
+        b = self.ler(base + "A, B\nBOARD_1_ALERTA=b").boards[0]
+        self.assertEqual((b.alerta, b.alertas), (True, ("b",)))
+        self.assertEqual(self.ler(base + "Todas\nBOARD_1_ALERTA=X").boards[0].alertas, ("X",))
+        with self.assertRaises(ErroConfig):
+            self.ler(base + "A\nBOARD_1_ALERTA=nao sei")
 
     def test_cor_do_board_tem_padrao(self):
         c = self.ler("BOARD_1_NOME=S\nBOARD_1_COLUNAS=A\nBOARD_3_NOME=M\nBOARD_3_COLUNAS=A\n")

@@ -40,6 +40,7 @@ class Card:
     meu: bool = False
     acoes: bool = False  # mostra os botões de ação e a contagem regressiva
     lembrete: bool = False
+    concluido: bool = False
     acompanha: bool = False  # está em uma coluna em que se espera resposta
     comentario: Comentario | None = None  # o último, e só se `acompanha`
     resposta: bool = False  # este card é o aviso de uma resposta
@@ -167,6 +168,7 @@ def do_jira(issue: dict, site: str, coluna: str = "", eu: str = "",
         permalink=f"https://{site}/browse/{chave}",
         id=str(issue["id"]), chave=chave, resumo=resumo, coluna=coluna, responsavel=responsavel,
         meu=bool(eu) and (f.get("assignee") or {}).get("accountId") == eu, acoes=True,
+        concluido=((f.get("status") or {}).get("statusCategory") or {}).get("key") == "done",
         acompanha=acompanha,
         comentario=_ultimo_comentario(f.get("comment"), eu) if acompanha else None,
     )

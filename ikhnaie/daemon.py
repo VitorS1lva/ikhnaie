@@ -21,16 +21,16 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import quote
 
-from . import (VERSAO, atalho, caminhos, central, claude, ipc, lancador, navegador, registro,
+from . import (VERSAO, atalho, caminhos, central, claude, ficha, ipc, lancador, navegador, registro,
                resolver, tema)
 from .bandeja import Bandeja, Itens
-from .card import Card, aviso_de_resposta, cor_da_prioridade, cor_do_dono
+from .card import Card, aviso_de_resposta, cor_da_prioridade, cor_do_dono, do_jira
 from .central import Central
 from .config import Config, ErroConfig, Vigia, carregar
 from .conversa import Conversa, Conversas
 from .historico import Historico
 from .janela import Janela
-from .jira import ErroJira, LimiteDeUso
+from .jira import ErroJira, LimiteDeUso, NaoEncontrado, igual
 from .monitor import Monitor
 from .popup import Popups
 from .servidor import Servidor
@@ -58,6 +58,7 @@ class Daemon:
                   os.getpid())
 
         self.situacao = "iniciando"
+        self._abertos: dict[str, Card] = {}  # cards que a janela abriu por inteiro
         self._fila: queue.Queue[Callable[[], None]] = queue.Queue()
         self._encerrando = False
         self._ultima_volta = time.monotonic()
@@ -167,6 +168,8 @@ class Daemon:
                 "boards": [{"nome": b.nome, "colunas": b.colunas,
                             "alerta": getattr(opcoes.get(b.nome), "alerta", True),
                             "cor": getattr(opcoes.get(b.nome), "cor", "azul"),
+                            "alertas": getattr(opcoes.get(b.nome), "alertas", ()),
+                            "status": b.status,
                             "respostas": bool(getattr(opcoes.get(b.nome), "respostas", ())),
                             "cards": [self._resumir(c) for c in b.cards]}
                            for b in self.monitor.boards]}
@@ -402,6 +405,8 @@ class Daemon:
                 return self._atender_conversa(cmd, id_, pedido)
             if cmd.startswith("historico"):
                 return self._atender_historico(cmd, pedido)
+            if cmd.startswith("card"):
+                return self._atender_card(cmd, id_, pedido)
             return {"texto": self._executar_pedido(cmd, id_, pedido)}
         except PedidoRecusado as e:
             return {"texto": str(e), "erro": True}
@@ -444,6 +449,58 @@ class Daemon:
             case _:
                 raise PedidoRecusado(f"Pedido desconhecido: {cmd}")
         return {}
+
+    def _card(self, id_: str) -> Card:
+        """A janela só manda o id: endereços e dados vêm do card que o daemon conhece."""
+        card = self.monitor.card(id_) or self._abertos.get(id_)
+        if not card:
+            raise PedidoRecusado("Este card não está mais nas colunas monitoradas.")
+        return card
+
+    def _atender_card(self, cmd: str, id_: str, pedido: dict) -> dict:
+        card = self._card(id_)
+        altera = cmd in ("card_editar", "card_comentar", "card_mover")
+        try:
+            api, eu = self.monitor.api()
+            match cmd:
+                case "card":
+                    pass
+                case "card_pessoas":
+                    return {"pessoas": [p | {"eu": p["id"] == eu} for p in api.pessoas(
+                        id_, str(pedido.get("busca") or "")[:100])]}
+                case "card_editar":
+                    self.monitor.vou_alterar(id_)
+                    valor = eu if pedido.get("valor") == "eu" else pedido.get("valor")
+                    nome = api.editar(id_, str(pedido.get("campo")), valor, pedido.get("visto"))
+                    self._registrar_mudanca(card, f"{nome} alterado")
+                case "card_comentar":
+                    texto = api.comentar(id_, pedido.get("texto"))
+                    self._registrar_mudanca(card, f"Você comentou: {texto}")
+                case "card_mover":
+                    self.monitor.vou_alterar(id_)
+                    campos = pedido.get("campos")
+                    para = api.mover(id_, str(pedido.get("movimento")),
+                                     campos if isinstance(campos, dict) else {})
+                    self._registrar_mudanca(card, f"Movido para {para}")
+                case _:
+                    raise PedidoRecusado(f"Pedido desconhecido: {cmd}")
+            bruto = api.completo(id_)
+            # Continua aberto na janela mesmo que saia dos boards
+            self._abertos[id_] = atual = do_jira(bruto, self.cfg.site, eu=eu)
+            return {"card": self._resumir(atual) | ficha.ler(bruto, self.cfg.campos, eu, igual)}
+        except (ErroJira, LimiteDeUso, ficha.ValorInvalido) as e:
+            log.warning("%s: %s recusado: %s", card.chave, cmd, e)
+            raise PedidoRecusado(f"{str(e)[:1].upper()}{str(e)[1:]}.") from None
+        except (OSError, ValueError, NaoEncontrado) as e:
+            log.warning("%s: %s falhou: %s", card.chave, cmd, e)
+            raise PedidoRecusado("O Jira não respondeu. " + (
+                "Confira no card se a mudança foi feita antes de repetir." if altera
+                else "Tente de novo.")) from None
+
+    def _registrar_mudanca(self, card: Card, texto: str) -> None:
+        log.info("%s: %s", card.chave, texto, extra=registro.no_historico(texto, card))
+        self.central.retirar(card)
+        self.monitor.consultar_ja()
 
     def _atender_historico(self, cmd: str, pedido: dict) -> dict:
         numero = pedido.get("evento", pedido.get("antes"))
@@ -494,10 +551,7 @@ class Daemon:
         """Devolve o texto a mostrar. Vazio = o efeito já aparece na tela."""
         match cmd:
             case "atrelar" | "abrir" | "link" | "resolver" | "resolver_contexto":
-                # A janela só manda o id; os endereços vêm do card que o daemon conhece
-                card = self.monitor.card(id_)
-                if not card:
-                    raise PedidoRecusado("Este card não está mais nas colunas monitoradas.")
+                card = self._card(id_)
                 if cmd == "atrelar":
                     ok, texto = self._atrelar(card)
                     if not ok:
@@ -512,6 +566,13 @@ class Daemon:
                     raise PedidoRecusado("Este link não existe mais.")
                 navegador.abrir(card.links[n][1] if cmd == "link" else card.permalink,
                                 self.cfg.navegador)
+            case "atualizar":
+                if self.monitor.pausado:
+                    raise PedidoRecusado("O monitoramento está pausado. Retome para atualizar.")
+                if not self.monitor.atualizar():
+                    raise PedidoRecusado("Não consegui atualizar os boards. Veja a situação no "
+                                         "fim do menu.")
+                return "Boards atualizados."
             case "pausar" | "retomar":
                 self._pausar(cmd == "pausar")
             case "tema":

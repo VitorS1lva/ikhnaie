@@ -6,7 +6,7 @@ import json
 import os
 import threading
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Callable
 
 from . import caminhos, registro
@@ -18,6 +18,8 @@ from .registro import no_historico
 
 log = registro.obter("monitor")
 
+SILENCIO = 600  # segundos sem avisar de um card que quem usa acabou de alterar
+FORA = "-"  # marca, no estado, um card em coluna sem alerta
 FALHAS_PARA_AVISAR = 5
 
 
@@ -27,6 +29,7 @@ class Situacao:
     nome: str
     colunas: tuple[str, ...]
     cards: tuple[Card, ...] = ()
+    status: dict[str, str] = field(default_factory=dict)  # id do status -> coluna
 
 
 class Estado:
@@ -76,7 +79,8 @@ class Estado:
     def _salvar(self) -> None:
         self._arquivo.parent.mkdir(parents=True, exist_ok=True)
         temp = self._arquivo.with_suffix(".tmp")
-        temp.write_text(json.dumps({"boards": self._boards, "respostas": self._respostas}), encoding="utf-8")
+        temp.write_text(json.dumps({"boards": self._boards, "respostas": self._respostas}),
+                        encoding="utf-8")
         os.replace(temp, self._arquivo)
 
 
@@ -100,6 +104,9 @@ class Monitor(threading.Thread):
         self._acordar = threading.Event()
         self._trava = threading.Lock()
         self._pendente: Config | None = cfg
+        self._alterados: dict[str, float] = {}
+        self._esperando: list[threading.Event] = []
+        self._consultou = False
         self.pausado = False
         self.boards: tuple[Situacao, ...] = ()
         self._aplicar_config()
@@ -127,6 +134,26 @@ class Monitor(threading.Thread):
                 self._meu(c) if c.id == id_ else c for c in b.cards)) for b in self.boards)
         self._ao_atualizar()
 
+    def api(self) -> tuple[Api, str]:
+        """A API já conectada e o id de quem usa, para ler e alterar um card."""
+        if not self._conectado:
+            raise ErroJira("o Ikhnaie ainda não se conectou ao Jira")
+        return self._api, self._eu
+
+    def vou_alterar(self, id_: str) -> None:
+        """Evita avisar quem usa do que a própria pessoa acabou de fazer pela janela."""
+        self._alterados[id_] = self._relogio()
+
+    def consultar_ja(self) -> None:
+        self._acordar.set()
+
+    def atualizar(self, limite: float = 60) -> bool:
+        """Consulta agora e espera terminar. Devolve se deu certo."""
+        pronto = threading.Event()
+        self._esperando.append(pronto)
+        self._acordar.set()
+        return pronto.wait(limite) and self._consultou
+
     def _meu(self, card: Card) -> Card:
         campos = [(r, self._meu_nome if r == "Responsável" else v) for r, v in card.campos]
         return replace(card, meu=True, responsavel=self._meu_nome, campos=campos)
@@ -143,7 +170,7 @@ class Monitor(threading.Thread):
         self._quadros: list[Quadro] = []
         self._falhas = 0
         self._avisado = False
-        self.boards = tuple(Situacao(b.nome, b.colunas) for b in cfg.boards)
+        self.boards = tuple(Situacao(b.nome, () if b.todas else b.colunas) for b in cfg.boards)
         self._ao_atualizar()
 
     def run(self) -> None:
@@ -151,10 +178,16 @@ class Monitor(threading.Thread):
             self._acordar.clear()
             if self._pendente:
                 self._aplicar_config()
-            self._acordar.wait(self.passo())
+            # Só quem pediu antes de a consulta começar recebe o resultado dela
+            esperando, self._esperando = self._esperando, []
+            espera = self.passo()
+            for pronto in esperando:
+                pronto.set()
+            self._acordar.wait(espera)
 
     def passo(self) -> float | None:
         """Executa um ciclo e devolve quantos segundos esperar (None = até ser acordado)."""
+        self._consultou = False
         if self._cfg.pendencias:
             self._ao_mudar("falta preencher no .env: " + ", ".join(self._cfg.pendencias))
             return None
@@ -179,6 +212,7 @@ class Monitor(threading.Thread):
         if self._falhas:
             log.info("Conexão com o Jira restabelecida")
         self._falhas, self._avisado = 0, False
+        self._consultou = True
         self._ao_mudar("monitorando")
         return self._cfg.intervalo
 
@@ -206,8 +240,8 @@ class Monitor(threading.Thread):
         if not any(brutos):
             # Com token expirado o Jira pode responder "vazio" em vez de erro
             self._api.eu()
-        novos = tuple(Situacao(q.nome, tuple(q.colunas.values()),
-                               tuple(self._montar(i, q) for i in issues))
+        novos = tuple(Situacao(q.nome, tuple(dict.fromkeys(q.colunas.values())),
+                               tuple(self._montar(i, q) for i in issues), q.colunas)
                       for q, issues in zip(self._quadros, brutos))
         with self._trava:
             mudou, self.boards = novos != self.boards, novos
@@ -225,22 +259,26 @@ class Monitor(threading.Thread):
         vistos = self._estado.ler(chave)
         if vistos is None:
             # Primeira vez: não despeja popups do que já existe, mas passa a lembrar deles
-            self._estado.gravar(chave, {c.id: agora for c in cards})
+            self._estado.gravar(chave, {self._vigiado(c, quadro)[0]: agora for c in cards})
             log.info("%s: %d card(s) nas colunas monitoradas", quadro.nome, len(cards))
             self._avisar_respostas(quadro, cards, popup=False)
             return
-        avisos = {c.id: vistos[c.id] for c in cards if c.id in vistos}
+        marcas = [self._vigiado(c, quadro) for c in cards]
+        avisos = {m: vistos[m] for m, _ in marcas if m in vistos}
         self._estado.gravar(chave, avisos)
         log.log(registro.TRACE, "%s: %d card(s), %d novo(s)", quadro.nome, len(cards),
                 len(cards) - len(avisos))
-        for issue, card in zip(issues, cards):
-            alerta = alerta_do_board and not card.acompanha
-            if card.id not in avisos:
-                log.info("Card novo em %s: %s", quadro.nome, card.titulo, extra=no_historico(
-                    f"Card novo em {quadro.nome}: {descrever(card)}", card))
-                log.log(registro.TRACE, "Card bruto: %s", json.dumps(issue, ensure_ascii=False))
-            elif (self._cfg.lembrete and not card.meu
-                    and agora - avisos[card.id] >= self._cfg.lembrete * 60):
+        for issue, card, (marca, vigiado) in zip(issues, cards, marcas):
+            alerta = (alerta_do_board and vigiado and not card.acompanha
+                      and agora - self._alterados.get(card.id, -1e9) > SILENCIO)
+            if marca not in avisos:
+                if vigiado or not {card.id, card.id + FORA} & vistos.keys():
+                    log.info("Card novo em %s: %s", quadro.nome, card.titulo, extra=no_historico(
+                        f"Card novo em {quadro.nome}: {descrever(card)}", card))
+                    log.log(registro.TRACE, "Card bruto: %s",
+                            json.dumps(issue, ensure_ascii=False))
+            elif (self._cfg.lembrete and vigiado and not card.meu
+                    and agora - avisos[marca] >= self._cfg.lembrete * 60):
                 if alerta:
                     log.info("Lembrete em %s: %s", quadro.nome, card.titulo, extra=no_historico(
                         f"Lembrete em {quadro.nome}: {descrever(card)}", card))
@@ -250,9 +288,19 @@ class Monitor(threading.Thread):
             if alerta:
                 self._ao_avisar(card)
             # Sem alerta também conta como avisado: ao religar, nada chega acumulado
-            avisos[card.id] = agora
+            avisos[marca] = agora
             self._estado.gravar(chave, avisos)
         self._avisar_respostas(quadro, cards)
+
+    @staticmethod
+    def _vigiado(card: Card, quadro: Quadro) -> tuple[str, bool]:
+        """Como o card é lembrado, e se a coluna dele alerta.
+
+        São lembrados de formas diferentes para que voltar a uma coluna com alerta avise.
+        Um card sem coluna não pôde ser interpretado, e esse sempre alerta.
+        """
+        vigiado = not quadro.alertas or not card.coluna or card.coluna in quadro.alertas
+        return card.id + FORA * (not vigiado), vigiado
 
     def _avisar_respostas(self, quadro: Quadro, cards: tuple[Card, ...],
                           popup: bool = True) -> None:
