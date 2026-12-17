@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import quote
 
-from . import (VERSAO, atalho, caminhos, central, claude, ficha, ipc, lancador, navegador, registro,
-               resolver, tema)
+from . import (VERSAO, atalho, caminhos, central, claude, ficha, inicializacao, ipc,
+               lancador, navegador, registro, resolver, tema)
 from .bandeja import Bandeja, Itens
 from .card import Card, aviso_de_resposta, cor_da_prioridade, cor_do_dono, do_jira
 from .central import Central
@@ -90,6 +90,7 @@ class Daemon:
     def executar(self) -> None:
         central.registrar()
         threading.Thread(target=atalho.garantir, name="atalho", daemon=True).start()
+        inicializacao.corrigir()
         self.servidor.iniciar()
         self.recados.iniciar()
         self.bandeja.start()
@@ -162,6 +163,7 @@ class Daemon:
     def _estado(self) -> dict:
         opcoes = {b.nome: b for b in self.cfg.boards}
         return {"tipo": "estado", "situacao": self.situacao, "versao": VERSAO,
+                "com_windows": inicializacao.ligada(),
                 "pausado": self.monitor.pausado, "tema": tema.escolhido(),
                 "tema_em_uso": tema.em_uso(), "pendencias": self.cfg.pendencias,
                 "resolver": os.path.isdir(self.cfg.resolver_pasta),
@@ -579,6 +581,14 @@ class Daemon:
                 if pedido.get("tema") not in tema.OPCOES:
                     raise PedidoRecusado("Tema desconhecido.")
                 self._mudar_tema(pedido["tema"])
+            case "com_windows":
+                ligar = pedido.get("ligar") is True
+                try:
+                    inicializacao.definir(ligar)
+                except OSError as e:
+                    log.warning("Inicialização com o Windows não alterada: %s", e)
+                    raise PedidoRecusado("O Windows não deixou mudar a inicialização.") from None
+                log.info("Iniciar com o Windows: %s", "ligado" if ligar else "desligado")
             case "testar":
                 self._testar()
                 return "Popup de exemplo enviado."

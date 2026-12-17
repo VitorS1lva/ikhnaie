@@ -106,6 +106,15 @@ def iniciar() -> int:
     return 0
 
 
+def em_segundo_plano() -> int:
+    """Sobe o daemon sem abrir a janela."""
+    try:
+        conectar().fechar()
+    except RuntimeError:
+        return 1
+    return 0
+
+
 def mostrar(id_: str) -> int:
     """Reabre o popup de um card, a pedido da central de notificações."""
     try:

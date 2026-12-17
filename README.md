@@ -9,7 +9,7 @@
 
 **Ikhnaie: fica de olho nos seus boards do Jira, avisa de cada card novo e ajuda você a resolvê-lo.**
 
-![Versão 1.0.8](https://img.shields.io/badge/vers%C3%A3o-1.0.8-011586?style=flat-square&labelColor=white)
+![Versão 1.0.9](https://img.shields.io/badge/vers%C3%A3o-1.0.9-011586?style=flat-square&labelColor=white)
 ![Windows 11](https://img.shields.io/badge/Windows-11-011586?style=flat-square&labelColor=white)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-011586?style=flat-square&labelColor=white)
 ![Jira Cloud](https://img.shields.io/badge/Jira-Cloud-011586?style=flat-square&labelColor=white)
@@ -138,7 +138,9 @@ Nas colunas de `BOARD_n_RESPOSTAS`, o que importa é quem comentou por último n
 
 O destaque sai quando você comenta no card. Nessas colunas não há aviso de card novo nem lembrete.
 
-Em **Ajustes** você troca o tema (claro, escuro ou igual ao Windows), pausa o monitoramento, testa o popup, abre a configuração e limpa o histórico. O botão ao lado de **Ajustes** alterna entre claro e escuro.
+Em **Ajustes** você troca o tema (claro, escuro ou igual ao Windows), escolhe se o Ikhnaie inicia com o Windows, pausa o monitoramento, testa o popup, abre a configuração e limpa o histórico. O botão ao lado de **Ajustes** alterna entre claro e escuro.
+
+Com **Iniciar com o Windows** ligado, o Ikhnaie começa a monitorar quando você entra no Windows, direto na bandeja e sem abrir a janela. Vale só para o seu usuário e não pede administrador. Ele também aparece na aba de inicialização do Gerenciador de Tarefas. Desligue a opção antes de apagar a pasta do projeto.
 
 ### Histórico
 

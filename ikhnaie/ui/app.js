@@ -796,6 +796,22 @@ function markdown(texto) {
 
 // --- ajustes ---
 
+// Muda na hora e volta se o daemon recusar: redesenhar a página cortaria a animação
+function interruptor(rotulo, descricao, ligado, aoMudar) {
+  const no = el("button", { type: "button", role: "switch", classe: "interruptor", "aria-checked": String(ligado),
+    onclick: async () => {
+      const novo = no.getAttribute("aria-checked") !== "true";
+      no.setAttribute("aria-checked", String(novo));
+      no.disabled = true;
+      if (!(await aoMudar(novo))) no.setAttribute("aria-checked", String(!novo));
+      no.disabled = false;
+      no.focus({ preventScroll: true });
+    } },
+    el("span", { classe: "dizeres" }, el("b", {}, rotulo), el("span", {}, descricao)),
+    el("span", { classe: "chave-trilho", "aria-hidden": "true" }, el("i")));
+  return no;
+}
+
 function desenharAjustes() {
   const tema = (id, nome, ...cores) => el("button", { type: "button", "aria-pressed": String(estado.tema === id),
     onclick: () => pedir("tema", { tema: id }) },
@@ -804,6 +820,12 @@ function desenharAjustes() {
     el("header", {}, el("h1", {}, "Ajustes"), el("p", { classe: "sub" }, `Ikhnaie ${estado.versao}`)),
     el("section", {}, el("h2", {}, "Aparência"), el("p", {}, "Vale para esta janela e os popups."),
       el("div", { classe: "temas" }, tema("claro", "Claro", "c"), tema("escuro", "Escuro", "e"), tema("sistema", "Igual ao Windows", "c", "e"))),
+    el("section", {}, el("h2", {}, "Inicialização"),
+      interruptor("Iniciar com o Windows", "Começa a monitorar quando você entra no Windows, direto na bandeja e sem abrir esta janela.", estado.com_windows, async (ligar) => {
+        const r = await pedir("com_windows", { ligar });
+        if (!r.erro) estado.com_windows = ligar;
+        return !r.erro;
+      })),
     el("section", {}, el("h2", {}, "Monitoramento"), el("p", {}, estado.pausado
       ? "Está pausado: você não recebe avisos. Os cards que chegarem aparecem quando retomar."
       : "O Jira é consultado em segundo plano, mesmo com esta janela fechada."),
