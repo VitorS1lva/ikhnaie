@@ -43,11 +43,13 @@ class Card:
     concluido: bool = False
     acompanha: bool = False  # está em uma coluna em que se espera resposta
     comentario: Comentario | None = None  # o último, e só se `acompanha`
+    visto: bool = False  # quem usa marcou que já viu o `comentario`
     resposta: bool = False  # este card é o aviso de uma resposta
 
     @property
     def respondido(self) -> bool:
-        return self.comentario is not None and not self.comentario.meu
+        """Há uma resposta de outra pessoa que quem usa ainda não viu."""
+        return self.comentario is not None and not self.comentario.meu and not self.visto
 
 
 def cor_do_dono(card: Card) -> str:

@@ -187,6 +187,13 @@ h1 { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing: -.01e
 .metas { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--texto-2); font-size: 13px; }
 .metas { align-items: center; }
 .card.respondido { border-color: var(--destaque); box-shadow: inset 3px 0 0 var(--destaque); }
+.coluna li { position: relative; }
+.visto { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--linha); color: var(--texto-2); background: var(--superficie); }
+.visto:hover { border-color: var(--destaque); color: var(--destaque); }
+.visto[aria-pressed="true"] { border-color: var(--destaque); background: var(--destaque); color: var(--sobre-destaque); }
+.visto svg { width: 16px; height: 16px; stroke-width: 2.2; }
+.card:has(+ .visto) .chave { padding-right: 32px; }
+.card:has(+ .visto) .resumo { padding-right: 20px; }
 .espera { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--linha); font-size: 13px; color: var(--texto-2); }
 .espera strong { font-weight: 600; margin-right: 8px; }
 .respondido .espera strong { color: var(--destaque); }
@@ -404,9 +411,49 @@ details[open] > summary::after { rotate: 45deg; }
 #entregues li button > span { overflow-wrap: anywhere; }
 #entregues small { display: block; font-size: 13px; color: var(--texto-2); }
 
+/* --- notificações --- */
+.notificacoes { max-width: 860px; }
+.notificacoes header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 20px; }
+#notificacoes { border-top: 1px solid var(--linha); }
+#notificacoes li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 14px 0; border-bottom: 1px solid var(--linha); }
+#notificacoes .nada { color: var(--texto-2); }
+#notificacoes .interruptor { flex: 1 1 300px; min-width: 0; max-width: none; flex-direction: row-reverse; justify-content: flex-end; gap: 16px; }
+#notificacoes .dizeres { min-width: 0; overflow-wrap: anywhere; }
+#notificacoes small { display: block; font-size: 13px; }
+.agendar { display: grid; gap: 16px; width: 440px; max-width: 100%; }
+.agendar h2 { margin: 0; }
+.agendar label, .agendar .rotulo { display: block; color: var(--texto-2); font-size: 13px; }
+.agendar small { display: block; margin-top: 4px; }
+.agendar input, .agendar select, .agendar textarea { min-height: 38px; padding: 7px 12px; border: 1px solid var(--linha); border-radius: 9px; background: var(--fundo); color: var(--texto); font: 14px/1.5 var(--texto-fonte); }
+.agendar label input, .agendar label select, .agendar label textarea { display: block; margin-top: 4px; }
+.agendar input[type="text"], .agendar textarea { width: 100%; resize: vertical; }
+.agendar .filtros { margin: 4px 0 8px; }
+.agendar .filtros button { padding: 4px 12px; background: var(--suave); }
+.agendar .filtros button:hover { background: var(--suave-ativo); }
+.agendar .filtros button[aria-pressed="true"] { background: var(--destaque); color: var(--sobre-destaque); }
+.horas { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.horas > span { display: flex; align-items: center; }
+.agendar .problema { margin: 0; color: var(--erro); }
+dialog:has(.agendar) { max-width: min(496px, calc(100vw - 32px)); }
+
+/* --- concessão --- */
+#concessao .nada { color: var(--texto-2); }
+#concessao p.nada + .botoes { margin-top: 14px; }
+.concessao { max-width: 560px; }
+.concessao header { margin-bottom: 22px; }
+#concessao form { width: 100%; }
+#nome-sistema { width: 100%; margin: 4px 0; }
+#ajuda-sistema { font-size: 13px; }
+#concessao .periodo { margin: 0; }
+#concessao .fichas:not(:empty) { margin: 4px 0; }
+#concessao .ficha { max-width: 100%; }
+#concessao .problema { color: var(--erro); }
+.avancadas { display: grid; gap: 12px; padding-top: 12px; }
+#concessao pre { max-height: 260px; margin: 8px 0 0; padding: 12px; overflow: auto; border-radius: 9px; background: var(--suave); font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* --- histórico --- */
 #ir-historico { margin-top: 8px; }
-#ir-historico svg, #ir-relatorio svg { width: 18px; height: 18px; flex: none; }
+#ir-historico svg, #ir-relatorio svg, #ir-notificacoes svg, #ir-concessao svg { width: 18px; height: 18px; flex: none; }
 .historico { max-width: 860px; }
 .historico header { margin-bottom: 20px; }
 .procurar { display: flex; align-items: center; gap: 10px; padding: 0 14px; border: 1px solid var(--linha); border-radius: 12px; background: var(--superficie); }

@@ -27,7 +27,7 @@ user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
 user32.SetWindowLongPtrW.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
 
 
-def _area_util() -> wintypes.RECT:
+def area_util() -> wintypes.RECT:
     """Tela principal sem a barra de tarefas."""
     r = wintypes.RECT()
     user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0)
@@ -64,14 +64,17 @@ class Popups:
 
     def mostrar(self, card: Card) -> None:
         if card.resposta:  # mais novo que o aviso que ainda esteja na tela ou na fila
-            self._fila = type(self._fila)(c for c in self._fila if c.id != card.id)
-            for p in [p for p in self._abertos if p.card.id == card.id]:
-                p.fechar()
+            self.retirar(card.id)
         if card.id and any(c.id == card.id for c in
                            [*self._fila, *(p.card for p in self._abertos)]):
             return  # o aviso deste card ainda está na tela ou na fila
         self._fila.append(card)
         self._avancar(som=True)
+
+    def retirar(self, id_: str) -> None:
+        self._fila = deque(c for c in self._fila if c.id != id_)
+        for p in [p for p in self._abertos if p.card.id == id_]:
+            p.fechar()
 
     def fechou(self, popup: Popup) -> None:
         self._abertos.remove(popup)
@@ -92,7 +95,7 @@ class Popups:
             except Exception:
                 log.exception("Falha ao abrir o popup de %r", card.titulo)
                 continue
-            area = _area_util()
+            area = area_util()
             ocupado = sum(p.altura + self.px(MARGEM) for p in self._abertos)
             if self._abertos and ocupado + novo.altura + self.px(MARGEM) > area.bottom - area.top:
                 novo.janela.destroy()  # não cabe na tela: espera alguém fechar
@@ -109,7 +112,7 @@ class Popups:
             winsound.PlaySound("SystemNotification", winsound.SND_ALIAS | winsound.SND_ASYNC)
 
     def _posicionar(self) -> None:
-        area, m = _area_util(), self.px(MARGEM)
+        area, m = area_util(), self.px(MARGEM)
         y = area.bottom
         for p in self._abertos:
             y -= p.altura + m
@@ -117,19 +120,92 @@ class Popups:
                               f"+{area.right - self.px(LARGURA) - m}+{y}")
 
 
-class Popup:
-    def __init__(self, dono: Popups, card: Card) -> None:
-        self.dono, self.card = dono, card
-        tema, px = dono.tema(), dono.px
-        self.cores = cor = CORES[tema]
+class Moldura:
+    """Janela sem borda, no tema em uso, e as peças que os popups e os alertas dividem.
+
+    `dono` informa `raiz`, `px(n)` e `tema()`.
+    """
+
+    largura = LARGURA
+
+    def _criar(self, dono, titulo: str) -> tk.Frame:
+        self.dono = dono
+        self.cores = cor = CORES[dono.tema()]
         j = self.janela = tk.Toplevel(dono.raiz, bg=cor["borda"])
         j.withdraw()
         j.overrideredirect(True)
         j.attributes("-topmost", True)
-        j.title("Ikhnaie: " + card.titulo)
+        j.title("Ikhnaie: " + titulo)
         self._preparar_janela()
-        corpo = tk.Frame(j, bg=cor["fundo"], padx=px(16), pady=px(14))
+        corpo = tk.Frame(j, bg=cor["fundo"], padx=dono.px(16), pady=dono.px(14))
         corpo.pack(fill="both", expand=True, padx=1, pady=1)
+        return corpo
+
+    def _preparar_janela(self) -> None:
+        """Abre fora da tela: o Tk só calcula quebras de linha em janelas já exibidas."""
+        j, px = self.janela, self.dono.px
+        j.geometry(f"{px(self.largura)}x{px(1500)}+-20000+0")
+        j.update_idletasks()
+        hwnd = wintypes.HWND(user32.GetAncestor(wintypes.HWND(j.winfo_id()), 2))
+        # NOACTIVATE: o popup não rouba o foco de quem está digitando em outra janela
+        estilo = user32.GetWindowLongPtrW(hwnd, -20) | 0x08000000 | 0x00000080
+        user32.SetWindowLongPtrW(hwnd, -20, estilo)
+        redondo = ctypes.c_int(2)  # cantos arredondados do Windows 11
+        ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(hwnd, 33, ctypes.byref(redondo), 4)
+        j.deiconify()
+
+    def _medir(self) -> None:
+        self.janela.update_idletasks()
+        self.altura = self.janela.winfo_reqheight()
+
+    def _rotulo(self, pai, texto, tamanho, cor, peso="normal", **extra) -> tk.Label:
+        return tk.Label(pai, text=texto, bg=self.cores["fundo"], fg=cor,
+                        font=("Segoe UI", tamanho, peso),
+                        anchor="w", justify="left", bd=0, padx=0, **extra)
+
+    def _area_de_texto(self, pai: tk.Frame, largura: int,
+                       escrever: Callable[[tk.Text], None]) -> None:
+        """Altura conforme o texto, até LINHAS_MAX. Depois disso, rola com o mouse."""
+        px = self.dono.px
+        quadro = tk.Frame(pai, bg=self.cores["fundo"], width=largura, height=px(400))
+        quadro.pack(fill="x", pady=(px(8), 0))
+        quadro.pack_propagate(False)
+        t = tk.Text(quadro, bg=self.cores["fundo"], fg=self.cores["texto"], bd=0,
+                    highlightthickness=0, wrap="word",
+                    font=("Segoe UI", 10), padx=0, pady=0, cursor="arrow", spacing3=px(2),
+                    selectbackground=self.cores["selecao"], selectforeground=self.cores["texto"])
+        t.pack(fill="both", expand=True)
+        escrever(t)
+        t.configure(state="disabled")
+
+        quadro.update_idletasks()
+        total = int(t.tk.call(t, "count", "-update", "-ypixels", "1.0", "end"))
+        linha = int(t.tk.call("font", "metrics", t.cget("font"), "-linespace")) + px(2)
+        quadro.configure(height=min(total, linha * LINHAS_MAX))
+        if total > linha * LINHAS_MAX:
+            self._rotulo(pai, "Role para ver o restante", 9, self.cores["suave"]).pack(fill="x",
+                                                                        pady=(px(4), 0))
+
+    def _botao(self, pai: tk.Frame, texto: str, acao, principal: bool = False) -> tk.Label:
+        px, c = self.dono.px, self.cores
+        normal, ativo = ((c["destaque"], c["destaque_ativo"]) if principal
+                         else (c["botao"], c["botao_ativo"]))
+        b = tk.Label(pai, text=texto, bg=normal, font=("Segoe UI Semibold" if principal
+                                                       else "Segoe UI", 9),
+                     fg=c["sobre_destaque"] if principal else c["texto"], padx=px(12),
+                     pady=px(6), cursor="hand2")
+        b.pack(side="left", padx=(0, px(6)))
+        b.bind("<Enter>", lambda _: b.configure(bg=ativo))
+        b.bind("<Leave>", lambda _: b.configure(bg=normal))
+        b.bind("<Button-1>", lambda _: acao())
+        return b
+
+
+class Popup(Moldura):
+    def __init__(self, dono: Popups, card: Card) -> None:
+        self.card = card
+        corpo = self._criar(dono, card.titulo)
+        tema, px, cor = dono.tema(), dono.px, self.cores
 
         topo = tk.Frame(corpo, bg=cor["fundo"])
         topo.pack(fill="x")
@@ -155,7 +231,7 @@ class Popup:
         self._rotulo(corpo, card.titulo, 12, cor["texto"], "bold", wraplength=interno).pack(
             fill="x", pady=(px(10), 0))
         if card.campos or card.texto:
-            self._conteudo(corpo, interno)
+            self._area_de_texto(corpo, interno, self._escrever)
 
         self._contador: tk.Label | None = None
         self._aviso: tk.Label | None = None
@@ -180,38 +256,7 @@ class Popup:
         self._fila.bind("<Button-1>", lambda _: dono.fechar_todos())
         self._medir()
 
-    def _preparar_janela(self) -> None:
-        """Abre fora da tela: o Tk só calcula quebras de linha em janelas já exibidas."""
-        j, px = self.janela, self.dono.px
-        j.geometry(f"{px(LARGURA)}x{px(1500)}+-20000+0")
-        j.update_idletasks()
-        hwnd = wintypes.HWND(user32.GetAncestor(wintypes.HWND(j.winfo_id()), 2))
-        # NOACTIVATE: o popup não rouba o foco de quem está digitando em outra janela
-        estilo = user32.GetWindowLongPtrW(hwnd, -20) | 0x08000000 | 0x00000080
-        user32.SetWindowLongPtrW(hwnd, -20, estilo)
-        redondo = ctypes.c_int(2)  # cantos arredondados do Windows 11
-        ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(hwnd, 33, ctypes.byref(redondo), 4)
-        j.deiconify()
-
-    def _medir(self) -> None:
-        self.janela.update_idletasks()
-        self.altura = self.janela.winfo_reqheight()
-
-    def _rotulo(self, pai, texto, tamanho, cor, peso="normal", **extra) -> tk.Label:
-        return tk.Label(pai, text=texto, bg=self.cores["fundo"], fg=cor,
-                        font=("Segoe UI", tamanho, peso),
-                        anchor="w", justify="left", bd=0, padx=0, **extra)
-
-    def _conteudo(self, pai: tk.Frame, largura: int) -> None:
-        px = self.dono.px
-        quadro = tk.Frame(pai, bg=self.cores["fundo"], width=largura, height=px(400))
-        quadro.pack(fill="x", pady=(px(8), 0))
-        quadro.pack_propagate(False)
-        t = tk.Text(quadro, bg=self.cores["fundo"], fg=self.cores["texto"], bd=0,
-                    highlightthickness=0, wrap="word",
-                    font=("Segoe UI", 10), padx=0, pady=0, cursor="arrow", spacing3=px(2),
-                    selectbackground=self.cores["selecao"], selectforeground=self.cores["texto"])
-        t.pack(fill="both", expand=True)
+    def _escrever(self, t: tk.Text) -> None:
         t.tag_configure("rotulo", foreground=self.cores["suave"])
         for i, (rotulo, valor) in enumerate(self.card.campos):
             t.insert("end", ("\n" if i else "") + rotulo + "  ", "rotulo")
@@ -227,30 +272,6 @@ class Popup:
                 t.insert("end", valor)
         if self.card.texto:
             t.insert("end", ("\n\n" if self.card.campos else "") + self.card.texto)
-        t.configure(state="disabled")
-
-        # A altura acompanha o texto até LINHAS_MAX; depois disso, rola com o mouse
-        quadro.update_idletasks()
-        total = int(t.tk.call(t, "count", "-update", "-ypixels", "1.0", "end"))
-        linha = int(t.tk.call("font", "metrics", t.cget("font"), "-linespace")) + px(2)
-        quadro.configure(height=min(total, linha * LINHAS_MAX))
-        if total > linha * LINHAS_MAX:
-            self._rotulo(pai, "Role para ver o restante", 9, self.cores["suave"]).pack(fill="x",
-                                                                        pady=(px(4), 0))
-
-    def _botao(self, pai: tk.Frame, texto: str, acao, principal: bool = False) -> tk.Label:
-        px, c = self.dono.px, self.cores
-        normal, ativo = ((c["destaque"], c["destaque_ativo"]) if principal
-                         else (c["botao"], c["botao_ativo"]))
-        b = tk.Label(pai, text=texto, bg=normal, font=("Segoe UI Semibold" if principal
-                                                       else "Segoe UI", 9),
-                     fg=c["sobre_destaque"] if principal else c["texto"], padx=px(12),
-                     pady=px(6), cursor="hand2")
-        b.pack(side="left", padx=(0, px(6)))
-        b.bind("<Enter>", lambda _: b.configure(bg=ativo))
-        b.bind("<Leave>", lambda _: b.configure(bg=normal))
-        b.bind("<Button-1>", lambda _: acao())
-        return b
 
     # --- ações sobre o card ---
 

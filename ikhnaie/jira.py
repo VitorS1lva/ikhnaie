@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta
 from . import ficha
 from .card import Card, do_jira, limpar, texto_adf
 from .config import Board, Config
+from .rede import SemRedirecionar
 
 CAMPOS = ("summary,description,status,priority,issuetype,assignee,reporter,project,"
           "created,duedate")
@@ -46,13 +47,6 @@ class Quadro:
     alertas: tuple[str, ...] = ()  # se preenchido, só estas colunas alertam
 
 
-class _SemRedirecionar(urllib.request.HTTPRedirectHandler):
-    """O urllib repassaria o token ao destino do redirecionamento."""
-
-    def redirect_request(self, *args):
-        return None
-
-
 def igual(a: str, b: str) -> bool:
     """Compara nomes sem ligar para maiúsculas, acentos e espaços extras."""
     def simples(t: str) -> str:
@@ -68,7 +62,7 @@ class Api:
         credencial = base64.b64encode(f"{cfg.email}:{cfg.token}".encode()).decode()
         self._cabecalhos = {"Authorization": f"Basic {credencial}", "Accept": "application/json",
                             "Content-Type": "application/json"}
-        self._http = urllib.request.build_opener(_SemRedirecionar)
+        self._http = urllib.request.build_opener(SemRedirecionar)
         self._desenvolvedor: list[int] | None = None  # ids do campo, lidos uma vez
 
     def _pedir(self, metodo: str, caminho: str, corpo: dict | None = None, **params):

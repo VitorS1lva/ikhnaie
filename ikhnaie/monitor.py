@@ -33,20 +33,24 @@ class Situacao:
 
 
 class Estado:
-    """Por board, quando cada card teve o último aviso, e a última resposta vista em cada card.
+    """Por board, quando cada card teve o último aviso. Por card, a última resposta avisada e a
+    última que quem usa marcou como vista.
 
-    Evita repetir e perder avisos.
+    Evita repetir e perder avisos. Pode ser usado de várias threads.
     """
 
     def __init__(self, arquivo=caminhos.ESTADO) -> None:
         self._arquivo = arquivo
         self._boards: dict[str, dict[str, float]] = {}
+        self._trava = threading.Lock()
         self._respostas: dict[str, str] = {}  # id do card -> id do comentário
+        self._vistos: dict[str, str] = {}  # idem
         try:
             dados = json.loads(arquivo.read_text(encoding="utf-8"))
             self._boards = {b: {str(i): float(t) for i, t in ids.items()}
                             for b, ids in dados["boards"].items()}
             self._respostas = {str(i): str(c) for i, c in dados.get("respostas", {}).items()}
+            self._vistos = {str(i): str(c) for i, c in dados.get("vistos", {}).items()}
         except FileNotFoundError:
             pass
         except (ValueError, KeyError, TypeError, AttributeError):
@@ -57,29 +61,43 @@ class Estado:
         return dict(self._boards[board]) if board in self._boards else None
 
     def gravar(self, board: str, avisos: dict[str, float]) -> None:
-        if self._boards.get(board) == avisos:
-            return
-        self._boards[board] = dict(avisos)
-        self._salvar()
+        with self._trava:
+            if self._boards.get(board) == avisos:
+                return
+            self._boards[board] = dict(avisos)
+            self._salvar()
 
     def resposta(self, card: str) -> str:
         return self._respostas.get(card, "")
 
     def gravar_resposta(self, card: str, comentario: str) -> None:
-        self._respostas[card] = comentario
-        self._salvar()
+        with self._trava:
+            self._respostas[card] = comentario
+            self._salvar()
+
+    def visto(self, card: str) -> str:
+        return self._vistos.get(card, "")
+
+    def gravar_visto(self, card: str, comentario: str) -> None:
+        """`comentario` vazio desfaz."""
+        with self._trava:
+            self._vistos[card] = comentario
+            self._salvar()
 
     def esquecer_respostas(self, menos: set[str]) -> None:
         """Dos cards que saíram dos boards."""
-        restam = {i: c for i, c in self._respostas.items() if i in menos}
-        if restam != self._respostas:
-            self._respostas = restam
-            self._salvar()
+        with self._trava:
+            respostas, vistos = ({i: c for i, c in d.items() if i in menos}
+                                 for d in (self._respostas, self._vistos))
+            if (respostas, vistos) != (self._respostas, self._vistos):
+                self._respostas, self._vistos = respostas, vistos
+                self._salvar()
 
     def _salvar(self) -> None:
         self._arquivo.parent.mkdir(parents=True, exist_ok=True)
         temp = self._arquivo.with_suffix(".tmp")
-        temp.write_text(json.dumps({"boards": self._boards, "respostas": self._respostas}),
+        temp.write_text(json.dumps({"boards": self._boards, "respostas": self._respostas,
+                                    "vistos": self._vistos}),
                         encoding="utf-8")
         os.replace(temp, self._arquivo)
 
@@ -133,6 +151,20 @@ class Monitor(threading.Thread):
             self.boards = tuple(replace(b, cards=tuple(
                 self._meu(c) if c.id == id_ else c for c in b.cards)) for b in self.boards)
         self._ao_atualizar()
+
+    def marcar_visto(self, id_: str, comentario: str, sim: bool) -> bool:
+        """Só vale para o último comentário: False se já houver outro, que ninguém viu."""
+        with self._trava:
+            card = self.card(id_)
+            if not (card and card.comentario and card.comentario.id == comentario
+                    and not card.comentario.meu):
+                return False
+            self._estado.gravar_visto(id_, comentario if sim else "")
+            self.boards = tuple(replace(b, cards=tuple(
+                replace(c, visto=sim) if c.id == id_ and c.comentario else c
+                for c in b.cards)) for b in self.boards)
+        self._ao_atualizar()
+        return True
 
     def api(self) -> tuple[Api, str]:
         """A API já conectada e o id de quem usa, para ler e alterar um card."""
@@ -240,10 +272,10 @@ class Monitor(threading.Thread):
         if not any(brutos):
             # Com token expirado o Jira pode responder "vazio" em vez de erro
             self._api.eu()
-        novos = tuple(Situacao(q.nome, tuple(dict.fromkeys(q.colunas.values())),
-                               tuple(self._montar(i, q) for i in issues), q.colunas)
-                      for q, issues in zip(self._quadros, brutos))
-        with self._trava:
+        with self._trava:  # montar lê o que foi visto, que pode ser marcado a qualquer hora
+            novos = tuple(Situacao(q.nome, tuple(dict.fromkeys(q.colunas.values())),
+                                   tuple(self._montar(i, q) for i in issues), q.colunas)
+                          for q, issues in zip(self._quadros, brutos))
             mudou, self.boards = novos != self.boards, novos
         if mudou:
             self._ao_atualizar()
@@ -319,8 +351,10 @@ class Monitor(threading.Thread):
         try:
             status = str(issue["fields"]["status"]["id"])
             coluna = quadro.colunas.get(status, "")
-            return replace(do_jira(issue, self._cfg.site, coluna, self._eu,
-                                   coluna in quadro.respostas), origem=quadro.nome)
+            card = do_jira(issue, self._cfg.site, coluna, self._eu, coluna in quadro.respostas)
+            c = card.comentario
+            return replace(card, origem=quadro.nome,
+                           visto=bool(c) and self._estado.visto(card.id) == c.id)
         except Exception:
             # Formato inesperado não pode travar a fila nem esconder o card
             log.exception("Não consegui interpretar o card %s", issue.get("id"))

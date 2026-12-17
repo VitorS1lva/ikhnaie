@@ -6,7 +6,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import caminhos, registro
+from . import caminhos, concessao, registro
 
 
 SIM_OU_NAO = ("sim", "não", "nao", "true", "false", "1", "0")
@@ -49,8 +49,9 @@ class Config:
     navegador: str = "chrome"
     resolver_pasta: str = ""
     nivel_log: str = "TRACE"
+    concessao: concessao.Servico | None = None
 
-    def __repr__(self) -> str:  # o token nunca aparece em logs ou tracebacks
+    def __repr__(self) -> str:  # tokens, senhas e serviços ficam fora dos logs
         return (f"Config(site={self.site!r}, email={'definido' if self.email else 'vazio'}, "
                 f"token={'definido' if self.token else 'vazio'}, boards={self.boards}, "
                 f"outros={self.outros}, intervalo={self.intervalo}, lembrete={self.lembrete}, "
@@ -172,8 +173,12 @@ def carregar(arquivo: Path = caminhos.CONFIG) -> Config:
     nivel = (env.get("LOG_NIVEL") or "TRACE").upper()
     if nivel not in registro.NIVEIS:
         raise ErroConfig(f"LOG_NIVEL: use um destes: {', '.join(registro.NIVEIS)}")
+    try:
+        da_concessao = concessao.ler(env)
+    except ValueError as e:
+        raise ErroConfig(str(e)) from None
     return Config(
-        site=site, email=env.get("JIRA_EMAIL", ""), token=env.get("JIRA_TOKEN", ""),
+        concessao=da_concessao, site=site, email=env.get("JIRA_EMAIL", ""), token=env.get("JIRA_TOKEN", ""),
         boards=tuple(boards), outros=_lista(env.get("OUTROS_RESPONSAVEIS", "")),
         campos=_lista(env.get("CAMPOS_DO_CARD", ", ".join(CAMPOS_DO_CARD))),
         intervalo=numero("INTERVALO_SEGUNDOS", 30, 15, 3600),

@@ -103,6 +103,29 @@ class TestMonitor(unittest.TestCase):
         self.m.passo()  # alerta religado: nada acumulado
         self.assertEqual(len(self.avisos), 2)
 
+    def test_retorno_visto_so_volta_com_outro_comentario(self):
+        cfg = Config(**{**CFG.__dict__, "boards": (
+            Board("S", ("Fila",), alerta=False, respostas=("Fila",)),)})
+        m = self.novo(cfg)
+        self.api.s = [issue(1, comentarios=[(1, "bia")])]
+        m.passo()
+        self.assertFalse(m.marcar_visto("1", "9", True))  # a janela mostrava outro comentário
+        self.assertTrue(m.card("1").respondido)
+        self.assertTrue(m.marcar_visto("1", "1", True))
+        self.assertFalse(m.card("1").respondido)
+        m.passo()
+        m = self.novo(cfg)  # também vale depois de reiniciar
+        m.passo()
+        self.assertFalse(m.card("1").respondido)
+        self.assertEqual(self.avisos, [])
+        m.marcar_visto("1", "1", False)
+        self.assertTrue(m.card("1").respondido)
+        m.marcar_visto("1", "1", True)
+        self.api.s = [issue(1, comentarios=[(1, "bia"), (2, "bia")])]
+        m.passo()
+        self.assertTrue(m.card("1").respondido)
+        self.assertEqual(self.avisos, ["A-1 resposta"])
+
     def test_na_coluna_de_respostas_so_avisa_quando_outra_pessoa_comenta(self):
         cfg = Config(**{**CFG.__dict__, "boards": (
             Board("S", ("Fila",), alerta=False, respostas=("Fila",)),)})

@@ -39,7 +39,11 @@ Ikhnaie.bat ─> lancador ─> daemon ─┬─ monitor ─> card ─> popup
 | `ikhnaie/monitor.py` | Ciclo de consulta, cards novos, lembretes e estado salvo |
 | `ikhnaie/card.py` | `Card` e conversão do Jira (inclusive ADF) para ele; sem rede e sem interface |
 | `ikhnaie/ficha.py` | O card completo: campos editáveis, comentários, movimentos e conversão para o formato do Jira; sem rede |
-| `ikhnaie/popup.py` | Janelas dos cards, ações, contador, pilha e fila |
+| `ikhnaie/rede.py` | Pedidos HTTP aos serviços do `.env`: só https, sem redirecionar e com erros sem endereços |
+| `ikhnaie/concessao.py` | Entra em um site e envia um formulário, ambos descritos no `.env` |
+| `ikhnaie/popup.py` | Janelas dos cards, ações, contador, pilha e fila; `Moldura`, a base das janelas em Tk |
+| `ikhnaie/notificacoes.py` | Notificações de quem usa: agenda, horários vencidos, adiamento e gravação; sem interface |
+| `ikhnaie/alerta.py` | Alerta das notificações, no meio da tela, um por vez |
 | `ikhnaie/central.py` | Central de notificações do Windows: guardar, retirar e registro |
 | `ikhnaie/atalho.py` | Cria o atalho `Ikhnaie.lnk`, com o ícone, e corrige as cópias dele |
 | `ikhnaie/inicializacao.py` | Liga e desliga o início junto com o Windows |
@@ -73,6 +77,8 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Não edite `assets/` à mão**, exceto `assets/origem/`. As telas do README (`assets/telas/`) são fotos da janela com dados fictícios: nunca use cards de verdade.
 - **Nome do log:** `[LOG] Sessão DD-MM-AAAA_HH-MM-SS.log`, um por execução do daemon.
 - **Segredos:** o token fica só no `.env`. Não o registre, não o envie pelo pipe e não o coloque em exemplos. `.env`, `data/` e `logs/` não são versionados. O repositório é público: nada de nomes da empresa ou de colegas em código, testes e documentos.
+- **Serviços da empresa só existem no `.env`.** Endereço, caminho, nome de campo e formulário de `concessao.py` nunca entram em código, testes, exemplos, documentos ou mensagens de commit. O que for novo vira configuração, e os testes usam nomes inventados.
+- **Escritas nesses serviços não se repetem sozinhas,** pelo mesmo motivo das do Jira, e nunca são testadas no serviço de verdade.
 - **Conteúdo do Jira não é confiável.** Na interface ele entra só como texto, nunca como HTML (`innerHTML` é proibido por teste). Remova caracteres de controle e só abra links por `navegador.abrir`, que recusa o que não for página.
 - **Nenhum card se perde em silêncio.** O estado só avança depois que o card é entregue, e um card que não pôde ser interpretado ainda gera popup. A exceção é o board com `BOARD_n_ALERTA=não`, que quem usa escolheu ver só na janela. Nas colunas de `BOARD_n_RESPOSTAS`, o único aviso é o da resposta, com ou sem alerta no board.
 - **O popup não rouba o foco** da janela em uso (`WS_EX_NOACTIVATE`).
@@ -105,6 +111,7 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Coluna sem alerta é lembrada com outra marca** (`monitor.FORA`): assim, um card que volta a uma coluna com alerta avisa de novo. Um card que quem usa acabou de mover pela janela não avisa por 10 minutos.
 - **Concluídos só dos últimos 14 dias** com `todas`: são centenas, e a consulta se repete a cada ciclo.
 - **Resposta é o último comentário não ser de quem usa:** comparar `updated` avisaria também de edições e mudanças de coluna. O estado guarda o id do último comentário avisado em cada card. A busca do Jira corta os comentários de cards longos; nesse caso, o último é pedido à parte.
+- **"Já vi" guarda o id do comentário, e não um sim ou não:** um comentário novo tem outro id, e por isso volta a contar e a avisar sem nenhuma limpeza. A janela manda o id que mostrava, e o daemon recusa se já houver outro. Fica só em `estado.json`, nunca no Jira.
 - **Relatório pelo Jira, e não pelo histórico:** o histórico só sabe do que aconteceu com o daemon aberto. A data é `statusCategoryChangedDate`, porque `resolutiondate` fica vazia em muitos fluxos. A busca pega um dia a mais de cada lado e a data deste PC decide, já que o fuso do perfil no Jira pode ser outro.
 - **Lista vazia confere o acesso:** com token inválido, o Jira pode tratar a consulta como anônima e responder vazio em vez de erro.
 - **Redirecionamentos bloqueados e só `.atlassian.net`:** o `urllib` repassaria o token ao destino.
@@ -113,6 +120,10 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Barra de título pelo DWM:** a cor fica em `janela.BARRA`, igual ao fundo da página, e a linha que as separa é da página.
 - **Uso do Claude por `/usage`:** é respondido pelo próprio Claude Code, sem gastar uso. O texto não é um formato estável: se mudar, as barras somem, e nada mais falha. Durante uma conversa, o uso vem nos eventos `rate_limit_event`.
 - **Animação de abertura:** `ui/abertura.js` usa os traços do próprio `medalhao.svg`, recortados pela silhueta. A página já sai do servidor com o tema em uso, para não piscar na cor errada. Ela não roda quando a janela abre direto em uma conversa nem com as animações do Windows desligadas.
+- **Notificação vencida fica gravada em `pendente` até a resposta:** só os botões a tiram. Assim ela volta se o daemon for encerrado ou trocado com o alerta na tela. Adiar é só pôr `pendente` no futuro.
+- **O alerta é conferido, e não disparado:** a cada segundo, `Alertas.sincronizar` recebe tudo o que está vencido e acerta a tela. Por isso apagar ou editar pela janela já reflete no alerta aberto, e a volta da suspensão do Windows não precisa de tratamento próprio.
+- **O erro da entrada na concessão traz o texto do serviço:** só ele sabe se foi a senha ou um bloqueio por excesso de tentativas. A senha é retirada do texto.
+- **Falta de credencial não invalida o `.env`:** ela aparece como pendência na aba. Um erro de configuração faria o daemon usar os valores padrão e parar o monitoramento do Jira.
 - **Pesquisa sem índice de texto:** o histórico é lido inteiro quando a palavra é rara. Com 550 mil eventos (cerca de 5 anos) isso leva 0,3 s. O índice do SQLite que acha pedaços de palavra não aceita termos com menos de 3 letras, como `P1`, e só ignora acentos em versões que o Python 3.11 pode não ter. Por isso a coluna `busca` guarda o texto já sem acentos.
 - **Sessão identificada pelo início:** só há um daemon por pasta, então o horário basta, e não há tabela de sessões.
 - **Gregas desenhadas por código:** o gancho é uma lista de pontos em `gerar_assets.py`, usada na faixa e no anel.

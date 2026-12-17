@@ -14,12 +14,15 @@ const ICONES = {
   busca: "M20 20l-4.4-4.4M17.5 10.75a6.75 6.75 0 1 1-13.5 0 6.75 6.75 0 0 1 13.5 0Z",
   atualizar: "M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6",
   relatorio: "M9 5H6v15h12V5h-3M9 3.5h6v3H9ZM8.8 13.4l2.2 2.2 4.2-4.4",
+  chave: "M14 8.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0ZM12.7 11.7 20 19M16.5 15.5l2.2-2.2",
+  visto: "M5 12.5l4.5 4.5L19 7.5",
+  sino: "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15ZM10 21h4M12 5V3",
   pasta: "M3 6.5h6l2 2.5h10v10H3Z",
 };
 
 const IMAGENS_MAX = 5, LADO_MAX = 1568; // acima desse tamanho o Claude reduz a imagem de qualquer forma
 let uso = {};
-let estado = null, conversas = [], aberta = null, cardAberto = null, encerrado = false;
+let estado = null, conversas = [], notificacoes = [], aberta = null, cardAberto = null, encerrado = false;
 let ficha = null; // o card aberto, com campos, comentários e movimentos
 let edicao = null; // o campo de texto ou a pessoa que está sendo alterada: { campo, ... }
 const escritos = new Map(); // textos ainda não enviados ao Jira, por card e campo
@@ -118,10 +121,11 @@ function desenharLateral() {
   const texto = ok ? "Monitorando" : s.charAt(0).toUpperCase() + s.slice(1);
   $("#situacao").replaceChildren(el("span", { classe: `ponto ${ok ? "ok" : erro ? "erro" : ""}` }), el("span", {}, texto));
   $("#situacao").title = estado.pausado ? "Retomar o monitoramento" : "Ver ajustes";
-  for (const nome of ["ajustes", "historico", "relatorio"]) {
+  for (const nome of ["ajustes", "historico", "relatorio", "notificacoes", "concessao"]) {
     if (r.nome === nome) $(`#ir-${nome}`).setAttribute("aria-current", "page");
     else $(`#ir-${nome}`).removeAttribute("aria-current");
   }
+  $("#ir-concessao").hidden = !estado.concessao;
   $("#versao").textContent = `Versão ${estado.versao}`;
   const escuro = estado.tema_em_uso === "escuro";
   $("#trocar-tema").replaceChildren(icone(escuro ? "sol" : "lua"));
@@ -179,11 +183,13 @@ function desenharBoard(i) {
         .sort((x, y) => y.respondido - x.respondido)]),
         ...(soltos.length ? [["Outros", soltos]] : [])].map(([nome, cards]) =>
         el("section", { classe: "coluna", ...soltar((status) => b.status[status] === nome, nome) }, el("h2", {}, nome, el("span", {}, String(cards.length))),
-          cards.length ? el("ul", {}, cards.map((c) => el("li", {}, cartao(c))))
+          cards.length ? el("ul", {}, cards.map((c) => el("li", {}, cartao(c), marcaDeVisto(c))))
             : el("p", { classe: "nada" }, "Nada por aqui.")))));
   const rolagens = [".colunas", ".coluna ul"].map((s) => [s, [...document.querySelectorAll(s)].map((n) => [n.scrollLeft, n.scrollTop])]);
   const mesma = $("#principal").dataset.rota === location.hash;
+  const foco = document.activeElement?.dataset.visto;
   trocarPrincipal(pagina);
+  if (foco) document.querySelector(`[data-visto="${foco}"]`)?.focus({ preventScroll: true });
   if (mesma) for (const [s, lidas] of rolagens)
     document.querySelectorAll(s).forEach((n, k) => lidas[k] && ([n.scrollLeft, n.scrollTop] = lidas[k]));
 }
@@ -223,7 +229,16 @@ function cartao(c) {
       c.respondido && el("p", {}, c.comentario.texto)));
 }
 
+// Vale só para este comentário: se chegar outro, o card volta a contar e a avisar
+function marcaDeVisto(c) {
+  if (!c.comentario || c.comentario.meu) return null;
+  const dica = c.visto ? "Visto. Clique para desfazer" : "Já vi este retorno";
+  return el("button", { type: "button", classe: "icone visto", "data-visto": c.id, title: dica, "aria-label": `Já vi o retorno de ${c.chave}`, "aria-pressed": String(c.visto),
+    onclick: () => pedir("visto", { id: c.id, comentario: c.comentario.id, sim: !c.visto }) }, icone("visto"));
+}
+
 const situacaoDaResposta = (c) => c.respondido ? `${c.comentario.autor} respondeu`
+  : c.visto ? `Você já viu o retorno de ${c.comentario.autor}`
   : c.comentario ? "Aguardando resposta" : "Nenhum comentário ainda";
 
 function desenharBoasVindas() {
@@ -830,7 +845,7 @@ function desenharAjustes() {
         return !r.erro;
       })),
     el("section", {}, el("h2", {}, "Monitoramento"), el("p", {}, estado.pausado
-      ? "Está pausado: você não recebe avisos. Os cards que chegarem aparecem quando retomar."
+      ? "Está pausado: você não recebe avisos de cards. Os cards que chegarem aparecem quando retomar."
       : "O Jira é consultado em segundo plano, mesmo com esta janela fechada."),
       el("div", { classe: "botoes" },
         botao(estado.pausado ? "Retomar" : "Pausar", () => pedir(estado.pausado ? "retomar" : "pausar"), estado.pausado ? "principal" : ""),
@@ -846,7 +861,7 @@ function desenharAjustes() {
       el("div", { classe: "botoes" }, botao("Encerrar o Ikhnaie", async () => {
         const ativa = conversas.some((c) => c.estado === "trabalhando");
         if (await confirmar("Encerrar o Ikhnaie?", ativa ? "O Claude está trabalhando e será interrompido. Você também deixa de receber avisos."
-          : "Você deixa de receber avisos de cards até abrir de novo.", "Encerrar", true)) pedir("encerrar");
+          : "Você deixa de receber avisos e notificações até abrir de novo.", "Encerrar", true)) pedir("encerrar");
       }, "perigo"))))));
   resumirHistorico();
 }
@@ -1061,6 +1076,176 @@ async function carregarRelatorio() {
       el("span", {}, el("b", {}, c.chave), el("span", {}, c.resumo), el("small", {}, [c.tipo, c.projeto].filter(Boolean).join(" · "))))))))));
 }
 
+// --- notificações ---
+
+const SEMANA = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
+const REPETICOES = [["nao", "Uma vez"], ["semana", "Dias da semana"], ["mes", "Todo mês"]];
+const listar = (itens) => new Intl.ListFormat("pt-BR").format(itens);
+
+function agenda(n) {
+  const dias = n.dias.length === 7 ? "Todos os dias" : n.dias.join() === "0,1,2,3,4" ? "De segunda a sexta"
+    : maiuscula(listar(n.dias.map((d) => SEMANA[d])));
+  const quando = { nao: n.data.split("-").reverse().join("/"), semana: dias, mes: `Todo dia ${n.dia}` }[n.repete];
+  return `${quando} às ${listar(n.horas)}`;
+}
+
+function situacaoDaNotificacao(n) {
+  const quando = (t) => {
+    const d = new Date(t), amanha = new Date(), hora = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    amanha.setDate(amanha.getDate() + 1);
+    const dia = iso(d) === iso(new Date()) ? "hoje" : iso(d) === iso(amanha) ? "amanhã"
+      : d.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" });
+    return `${dia} às ${hora}`;
+  };
+  if (!n.ativa) return "Desligada";
+  if (n.pendente) return new Date(n.pendente) > new Date() ? `Adiada: volta ${quando(n.pendente)}` : "Esperando a sua resposta";
+  return n.proxima ? `Próxima: ${quando(n.proxima)}` : "Concluída";
+}
+
+const concluida = (n) => n.ativa && !n.pendente && !n.proxima;
+
+function desenharNotificacoes() {
+  if (!$("#notificacoes")) {
+    trocarPrincipal(el("div", { classe: "pagina" }, el("div", { classe: "notificacoes" },
+      el("header", {}, el("div", {}, el("h1", {}, "Notificações"),
+        el("p", { classe: "sub" }, "Avisos seus, no meio da tela, na hora que você marcar.")),
+        botao("Nova notificação", () => editarNotificacao(), "principal")),
+      el("ul", { id: "notificacoes" }))));
+  }
+  const foco = document.activeElement?.closest("#notificacoes [data-foco]")?.dataset.foco;
+  const ordem = (n) => (!n.ativa ? "y" : concluida(n) ? "z" : n.pendente || n.proxima);
+  $("#notificacoes").replaceChildren(...(notificacoes.length
+    ? [...notificacoes].sort((a, b) => ordem(a).localeCompare(ordem(b))).map(linhaDaNotificacao)
+    : [el("li", { classe: "nada" }, "Nenhuma notificação ainda. Crie uma para ser lembrado do que não pode passar.")]));
+  if (foco) document.querySelector(`[data-foco="${foco}"]`)?.focus({ preventScroll: true });
+}
+
+function linhaDaNotificacao(n) {
+  const dizeres = [agenda(n), el("small", {}, situacaoDaNotificacao(n))];
+  // Uma que já foi feita não tem o que ligar: editar e escolher outra data a traz de volta
+  const principal = concluida(n) ? el("div", { classe: "interruptor" }, el("span", { classe: "dizeres" }, el("b", {}, n.titulo), el("span", {}, dizeres)))
+    : interruptor(n.titulo, dizeres, n.ativa, async (ligar) => !(await pedir("notificacao_ligar", { id: n.id, ligar })).erro);
+  principal.dataset.foco = `${n.id}-ligar`;
+  return el("li", {}, principal, el("div", { classe: "botoes" },
+    botao("Editar", () => editarNotificacao(n), "", { "aria-label": `Editar ${n.titulo}`, "data-foco": `${n.id}-editar` }),
+    botao("Apagar", async () => {
+      if (await confirmar("Apagar a notificação?", `“${n.titulo}” não aparece mais.`, "Apagar", true)) pedir("notificacao_apagar", { id: n.id });
+    }, "perigo", { "aria-label": `Apagar ${n.titulo}`, "data-foco": `${n.id}-apagar` })));
+}
+
+function editarNotificacao(n) {
+  const d = $("#dialogo"), sugestao = new Date();
+  sugestao.setHours(sugestao.getHours() + 1, 0, 0, 0);
+  let repete = n?.repete || "nao";
+  const dias = new Set(n?.dias);
+  const titulo = el("input", { type: "text", required: true, maxlength: 120, value: n?.titulo, autocomplete: "off" });
+  const texto = el("textarea", { rows: 3, maxlength: 1000 }, n?.texto || "");
+  const data = el("input", { type: "date", max: "2100-12-31", value: n?.data || iso(sugestao) });
+  const dia = el("select", {}, Array.from({ length: 31 }, (_, i) => el("option", { value: i + 1, selected: i + 1 === (n?.dia || sugestao.getDate()) }, String(i + 1))));
+  const marcavel = (nome, ligado, acao) => el("button", { type: "button", "aria-pressed": String(ligado), onclick: acao }, nome);
+  const semana = el("div", { classe: "filtros", role: "group", "aria-label": "Dias da semana" }, SEMANA.map((nome, i) =>
+    marcavel(maiuscula(nome.slice(0, 3)), dias.has(i), (e) => {
+      if (!dias.delete(i)) dias.add(i);
+      e.target.setAttribute("aria-pressed", String(dias.has(i)));
+    })));
+  semana.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-label", SEMANA[i]));
+  const horas = el("div", { classe: "horas" });
+  const mais = botao("Adicionar horário", () => horario("").focus());
+  const contar = () => {
+    horas.querySelectorAll(".icone").forEach((b) => { b.hidden = horas.children.length < 2; });
+    mais.hidden = horas.children.length >= 24;
+  };
+  const horario = (valor) => {
+    const no = el("input", { type: "time", required: true, value: valor, "aria-label": "Horário" });
+    const linha = el("span", {}, no, el("button", { type: "button", classe: "icone", title: "Tirar este horário", "aria-label": "Tirar este horário",
+      onclick: () => { linha.remove(); contar(); mais.focus(); } }, icone("fechar")));
+    horas.append(linha);
+    contar();
+    return no;
+  };
+  (n?.horas || [sugestao.toTimeString().slice(0, 5)]).forEach(horario);
+  const partes = {
+    nao: el("label", {}, "Data", data), semana,
+    mes: el("label", {}, "Dia do mês", dia, el("small", {}, "Nos meses mais curtos, vale o último dia.")),
+  };
+  const escolher = (id) => {
+    repete = id;
+    for (const [k, no] of Object.entries(partes)) no.hidden = k !== id;
+    data.required = id === "nao";
+    data.disabled = id !== "nao"; // uma data antiga escondida impediria de salvar
+    quando.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-pressed", String(REPETICOES[i][0] === id)));
+  };
+  const quando = el("div", { classe: "filtros", role: "group", "aria-label": "Repetição" }, REPETICOES.map(([id, nome]) => marcavel(nome, false, () => escolher(id))));
+  const problema = el("p", { classe: "problema", role: "alert", hidden: true });
+  const salvar = el("button", { classe: "botao principal" }, "Salvar");
+  d.replaceChildren(el("form", { classe: "agendar", onsubmit: async (e) => {
+    e.preventDefault();
+    salvar.disabled = true;
+    const r = await pedir("notificacao_salvar", { id: n?.id || "", titulo: titulo.value, texto: texto.value, repete,
+      data: data.value, dias: [...dias], dia: +dia.value, horas: [...horas.querySelectorAll("input")].map((h) => h.value) });
+    salvar.disabled = false;
+    if (!r.erro) return d.close("");
+    problema.textContent = r.texto || "Não consegui salvar. Tente de novo.";
+    problema.hidden = false;
+  } },
+  el("h2", {}, n ? "Editar notificação" : "Nova notificação"),
+  el("label", {}, "Título", titulo), el("label", {}, "Mensagem (opcional)", texto),
+  el("div", {}, el("span", { classe: "rotulo" }, "Quando aparece"), quando, Object.values(partes)),
+  el("div", {}, el("span", { classe: "rotulo" }, "Horários"), horas, mais),
+  problema, el("div", { classe: "botoes" }, botao("Voltar", () => d.close("")), salvar)));
+  escolher(repete);
+  d.returnValue = "";
+  d.showModal();
+  titulo.focus();
+}
+
+// --- concessão ---
+
+async function desenharConcessao() {
+  if ($("#concessao")) return;
+  const pagina = el("div", { id: "concessao" });
+  trocarPrincipal(el("div", { classe: "pagina" }, el("div", { classe: "concessao" }, el("header", {}, el("h1", {}, "Concessão"),
+    el("p", { classe: "sub" }, "Gera o acesso de um certificado a um ou mais sistemas.")), pagina)));
+  const r = await pedir("concessao");
+  if (!pagina.isConnected) return;
+  if (r.erro) return pagina.replaceChildren(botao("Tentar de novo", () => { pagina.remove(); desenharConcessao(); }));
+  if (r.pendencias) return pagina.replaceChildren(el("p", { classe: "nada" }, `Falta preencher na configuração: ${r.pendencias.join(", ")}.`),
+    el("div", { classe: "botoes" }, botao("Abrir configuração", () => pedir("config"), "principal")));
+  const escolhidos = new Set(), amanha = new Date(Date.now() + 864e5);
+  const campo = (valor = "", extra = {}) => el("input", { type: "text", value: valor, autocomplete: "off", ...extra });
+  const usuario = campo(r.usuario, { required: true }), certificado = campo("", { required: true });
+  const data = campo(iso(amanha), { type: "date", required: true, max: "2100-12-31" }), hora = campo(amanha.toTimeString().slice(0, 5), { type: "time", required: true });
+  const extras = Object.entries(r.extras).map(([nome, padrao]) => [nome, campo(padrao)]);
+  const marcados = el("div", { classe: "fichas" });
+  const desenhar = () => marcados.replaceChildren(...[...escolhidos].map((n) => el("span", { classe: "ficha" }, el("span", {}, n),
+    el("button", { type: "button", "aria-label": `Tirar ${n}`, onclick: () => { escolhidos.delete(n); desenhar(); nome.focus(); } }, icone("fechar")))));
+  const juntar = () => {
+    for (const n of nome.value.split(/[,;]/)) if (n.trim()) escolhidos.add(n.trim());
+    nome.value = "";
+    desenhar();
+  };
+  const nome = campo("", { id: "nome-sistema", placeholder: "Nome exato, e Enter para pôr outro", "aria-describedby": "ajuda-sistema",
+    onkeydown: (e) => { if (e.key === "Enter" && nome.value.trim()) { e.preventDefault(); juntar(); } } });
+  const gerar = el("button", { classe: "botao principal" }, "Gerar concessão"), resposta = el("div", { role: "status" });
+  pagina.replaceChildren(el("form", { classe: "agendar", onsubmit: async (e) => {
+    e.preventDefault();
+    juntar();
+    if (!escolhidos.size) return avisar("Informe ao menos um sistema.", true);
+    gerar.disabled = true;
+    resposta.replaceChildren(el("p", { classe: "nada" }, "Gerando…"));
+    const s = await pedir("concessao_gerar", { usuario: usuario.value, certificado: certificado.value, sistemas: [...escolhidos],
+      prazo: `${data.value}T${hora.value}`, extras: Object.fromEntries(extras.map(([nome, no]) => [nome, no.value])) });
+    gerar.disabled = false;
+    resposta.replaceChildren(s.resposta === undefined ? el("p", { classe: "problema" }, s.texto || "Não consegui gerar.")
+      : el("div", {}, el("p", {}, "O serviço recebeu o pedido. Confira a resposta dele:"), el("pre", {}, s.resposta || "(vazia)")));
+  } },
+  el("label", {}, "Usuário da concessão", usuario), el("label", {}, "Identificador do certificado", certificado),
+  el("div", {}, el("label", { for: "nome-sistema" }, "Sistemas"), marcados, nome, el("p", { classe: "nada", id: "ajuda-sistema" }, "Use o nome único do sistema, como está cadastrado.")),
+  el("div", { classe: "periodo" }, el("label", {}, "Vale até", data), el("label", {}, "às", hora)),
+  extras.length ? el("details", {}, el("summary", {}, "Opções avançadas"), el("div", { classe: "avancadas" }, extras.map(([nome, no]) => el("label", {}, nome, no)))) : [],
+  el("div", { classe: "botoes" }, gerar), resposta));
+}
+
 // --- navegação ---
 
 function trocarPrincipal(novo) {
@@ -1081,6 +1266,8 @@ function navegar() {
   else if (r.nome === "ajustes") desenharAjustes();
   else if (r.nome === "historico") desenharHistorico();
   else if (r.nome === "relatorio") desenharRelatorio();
+  else if (r.nome === "notificacoes") desenharNotificacoes();
+  else if (r.nome === "concessao" && estado.concessao) desenharConcessao();
   else desenharBoard(+r.alvo);
 }
 
@@ -1094,7 +1281,7 @@ function receber(msg) {
       if (!anterior) abertura(); // só agora se sabe o tema
       // A conversa não depende dos boards: redesenhar apagaria o que está sendo escrito
       if (rota().nome === "conversa" && aberta) desenharLateral();
-      else if ((rota().nome === "historico" && $("#eventos")) || (rota().nome === "relatorio" && $("#entregues"))) { // nem perder a página em que se está
+      else if ((rota().nome === "historico" && $("#eventos")) || (rota().nome === "relatorio" && $("#entregues")) || (["notificacoes", "concessao"].includes(rota().nome) && $(`#${rota().nome}`))) { // nem perder a página em que se está
         desenharLateral();
         atualizarFicha();
       }
@@ -1104,6 +1291,10 @@ function receber(msg) {
     case "uso":
       uso = msg;
       desenharUso();
+      break;
+    case "notificacoes":
+      notificacoes = msg.notificacoes;
+      if ($("#notificacoes")) desenharNotificacoes();
       break;
     case "conversas":
       conversas = msg.conversas;
@@ -1148,6 +1339,8 @@ $("#atualizar").addEventListener("click", async (e) => {
   b.classList.remove("girando");
 });
 $("#ir-relatorio").append(icone("relatorio"), el("span", { classe: "texto" }, "Relatório"));
+$("#ir-notificacoes").append(icone("sino"), el("span", { classe: "texto" }, "Notificações"));
+$("#ir-concessao").append(icone("chave"), el("span", { classe: "texto" }, "Concessão"));
 $("#ir-historico").append(icone("relogio"), el("span", { classe: "texto" }, "Histórico"));
 addEventListener("hashchange", navegar);
 addEventListener("keydown", (e) => {

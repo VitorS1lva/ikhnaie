@@ -9,7 +9,7 @@
 
 **Ikhnaie: fica de olho nos seus boards do Jira, avisa de cada card novo e ajuda você a resolvê-lo.**
 
-![Versão 2.0.1](https://img.shields.io/badge/vers%C3%A3o-2.0.1-011586?style=flat-square&labelColor=white)
+![Versão 2.5.3](https://img.shields.io/badge/vers%C3%A3o-2.5.3-011586?style=flat-square&labelColor=white)
 ![Windows 11](https://img.shields.io/badge/Windows-11-011586?style=flat-square&labelColor=white)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-011586?style=flat-square&labelColor=white)
 ![Jira Cloud](https://img.shields.io/badge/Jira-Cloud-011586?style=flat-square&labelColor=white)
@@ -53,6 +53,7 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 | **Tema claro e escuro** | Branco e azul ou preto e branco, na janela e nos popups |
 | **Discreto** | Fica na bandeja do Windows. A janela pode ser fechada sem interromper nada |
 | **Mostra o que você entregou** | Um relatório com os cards concluídos em qualquer período |
+| **Lembra do que você marcar** | Notificações suas, no meio da tela: uma vez, em dias da semana ou todo mês |
 | **Tudo registrado** | Um histórico pesquisável com os cards, as suas escolhas, as conversas e os erros de todas as sessões |
 
 <div align="center">
@@ -96,7 +97,7 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 
 ## Β · Como usar
 
-Abra o **`Ikhnaie.bat`** ou o atalho. Ao abrir, a logo se desenha na tela e vai para o menu; um clique ou `Esc` pula a animação. À esquerda ficam o histórico, o relatório, os boards e as conversas com o Claude. Cada board mostra, por coluna, os cards que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Clique em um card para [abri-lo por inteiro](#card), ou arraste-o para mudar de coluna. Com a janela estreita, no canto da tela, as colunas ficam uma sobre a outra.
+Abra o **`Ikhnaie.bat`** ou o atalho. Ao abrir, a logo se desenha na tela e vai para o menu; um clique ou `Esc` pula a animação. À esquerda ficam o histórico, o relatório, as notificações, os boards e as conversas com o Claude. Cada board mostra, por coluna, os cards que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Clique em um card para [abri-lo por inteiro](#card), ou arraste-o para mudar de coluna. Com a janela estreita, no canto da tela, as colunas ficam uma sobre a outra.
 
 As cores dizem em que pé está cada card:
 
@@ -137,7 +138,9 @@ Nas colunas de `BOARD_n_RESPOSTAS`, o que importa é quem comentou por último n
 - o número de respostas aparece ao lado do board, no menu;
 - um popup avisa uma vez por comentário, mesmo com `ALERTA=não`.
 
-O destaque sai quando você comenta no card. Nessas colunas não há aviso de card novo nem lembrete.
+O destaque sai quando você comenta no card ou clica no **✓** no canto dele, que quer dizer "já vi este retorno". O card deixa de contar no menu, e o próximo comentário de outra pessoa volta a contar e a avisar. Clicar de novo no ✓ desfaz. Nada muda no Jira.
+
+Nessas colunas não há aviso de card novo nem lembrete.
 
 Em **Ajustes** você troca o tema (claro, escuro ou igual ao Windows), escolhe se o Ikhnaie inicia com o Windows, pausa o monitoramento, testa o popup, abre a configuração e limpa o histórico. O botão ao lado de **Ajustes** alterna entre claro e escuro.
 
@@ -174,6 +177,29 @@ Nada é apagado sozinho. Em **Ajustes > Histórico** você vê o tamanho e apaga
 Mostra os cards que você entregou, separados por mês e com o total de cada tipo. Escolha um período pronto (este mês, mês passado, este ano ou tudo) ou as datas em **De** e **Até**, que também entram na conta. Com **De** vazio, vale desde o primeiro card. Clique em um card para abri-lo.
 
 Conta como entregue o card que está concluído no Jira e tem você como responsável ou no campo **Desenvolvedor**. A data é a da conclusão. Um card reaberto sai do relatório até ser concluído de novo. Os dados vêm do Jira a cada consulta, de todos os projetos que você acessa, e não só dos boards monitorados.
+
+### Notificações
+
+Crie avisos seus, que aparecem no meio da tela na hora marcada. Dê um título, uma mensagem se quiser, e escolha quando:
+
+- **Uma vez:** em uma data.
+- **Dias da semana:** nos dias que você marcar, toda semana.
+- **Todo mês:** em um dia do mês. Se o mês não tiver esse dia, vale o último.
+
+Cada notificação pode ter até 24 horários no dia. O alerta fica na tela, sem roubar o foco, até você escolher:
+
+| Botão | O que faz |
+|---|---|
+| **Já fiz** | Encerra o aviso. Se ele se repete, volta no próximo horário |
+| **Me notifique em 30 minutos** | Fecha o alerta e mostra de novo daqui a 30 minutos |
+
+Na lista você liga, desliga, edita e apaga cada uma. O Ikhnaie precisa estar aberto, ao menos na bandeja: um horário que passou com ele fechado ou com o PC desligado aparece uma vez quando ele voltar. Pausar o monitoramento do Jira não pausa as notificações.
+
+### Concessão
+
+Aba opcional, que só aparece quando configurada no `.env`. Ela entra em um site com a sua conta e envia o pedido de acesso de um certificado a um ou mais sistemas, com prazo. A resposta do site aparece na tela.
+
+O código não conhece esse serviço: endereço, caminhos, nomes dos campos e credenciais ficam só no `.env`. O formato está explicado no `.env.example`, na parte **Concessão**. A senha fica no arquivo sem criptografia, como o token do Jira.
 
 <div align="center">
 
@@ -415,7 +441,7 @@ Em `TRACE`, o conteúdo completo dos cards novos vai para o arquivo. Se os cards
 | `.env` | Acesso ao Jira e preferências (local, fora do git) |
 | `.env.example` | Modelo do `.env`, com os valores padrão |
 | `logs/[LOG] Sessão DD-MM-AAAA_HH-MM-SS.log` | Log de cada sessão |
-| `data/` | Banco do histórico (`historico.db`), conversas, cards já avisados, tema escolhido e perfil da janela |
+| `data/` | Banco do histórico (`historico.db`), conversas, cards já avisados, notificações, tema escolhido e perfil da janela |
 | `assets/` | Símbolo, gregas, ícones e telas |
 | [`AGENTS.md`](AGENTS.md) | Arquitetura e regras para quem altera o código |
 

@@ -188,6 +188,31 @@ def grega_em_anel(raio: float) -> str:
             f'stroke-linecap="square" d="{"".join(partes)}"/>')
 
 
+def medalhao(formas, lado: int, cor, ss: int = 8) -> Image.Image:
+    """O mesmo medalhão do SVG, em PNG: o Tk não abre SVG."""
+    meio, passo = lado * ss / 2, 2 * math.pi / GANCHOS_NO_ANEL / 4
+    casa = meio * passo / (1 + 1.75 * passo)
+    anel = Image.new("L", (lado * ss, lado * ss))
+    lapis = ImageDraw.Draw(anel)
+
+    def ponto(x, y):  # coluna e linha da grade, como em grega_em_anel
+        a, r = x * passo - math.pi / 2, meio - casa * (y + 0.25)
+        return meio + r * math.cos(a), meio + r * math.sin(a)
+
+    for n in range(GANCHOS_NO_ANEL):
+        for (x0, y0), (x1, y1) in zip(GANCHO, GANCHO[1:]):
+            # Meia espessura do traço é 1/4 de casa, para todos os lados
+            e, d = min(x0, x1) + 4 * n - 0.25, max(x0, x1) + 4 * n + 0.25
+            t, b = min(y0, y1) - 0.25, max(y0, y1) + 0.25
+            curva = [e + (d - e) * i / 12 for i in range(13)]
+            lapis.polygon([ponto(x, t) for x in curva] + [ponto(x, b) for x in curva[::-1]],
+                          fill=255)
+    tela = colorir(anel.resize((lado, lado), Image.Resampling.BOX), cor)
+    busto = colorir(mascara(formas, round(lado * 0.59)), cor)
+    tela.alpha_composite(busto, ((lado - busto.width) // 2, (lado - busto.height) // 2))
+    return tela
+
+
 def salvar_ico(nome: str, imgs: list[Image.Image]) -> None:
     imgs[-1].save(ASSETS / f"{nome}.ico", sizes=[i.size for i in imgs], append_images=imgs[:-1])
 
@@ -224,6 +249,8 @@ def main() -> None:
     for tema, cor in (("claro", AZUL), ("escuro", BRANCO)):
         for pct in (100, 125, 150, 175, 200, 250, 300):  # popup nítido em qualquer escala
             quadrado(formas, round(32 * pct / 100), cor).save(ASSETS / f"popup-{tema}-{pct}.png")
+            medalhao(formas, round(112 * pct / 100), cor).save(
+                ASSETS / f"alerta-{tema}-{pct}.png")
 
     # A central de notificações pode ser clara ou escura: o ícone leva o próprio fundo
     icone = Image.new("RGB", (256, 256), BRANCO)

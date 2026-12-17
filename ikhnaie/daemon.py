@@ -21,10 +21,11 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import quote
 
-from . import (VERSAO, atalho, caminhos, central, claude, ficha, inicializacao, ipc,
-               lancador, navegador, registro, resolver, tema)
+from . import (VERSAO, atalho, caminhos, central, claude, concessao, ficha, inicializacao,
+               ipc, lancador, navegador, notificacoes, registro, resolver, tema)
+from .alerta import Alertas
 from .bandeja import Bandeja, Itens
-from .card import Card, aviso_de_resposta, cor_da_prioridade, cor_do_dono, do_jira
+from .card import Card, aviso_de_resposta, cor_da_prioridade, cor_do_dono, do_jira, limpar
 from .central import Central
 from .config import Config, ErroConfig, Vigia, carregar
 from .conversa import Conversa, Conversas
@@ -33,6 +34,7 @@ from .janela import Janela
 from .jira import ErroJira, LimiteDeUso, NaoEncontrado, igual
 from .monitor import Monitor
 from .popup import Popups
+from .rede import ErroServico
 from .servidor import Servidor
 
 log = registro.obter("daemon")
@@ -84,6 +86,9 @@ class Daemon:
         self.conversas = Conversas(self._publicar_conversa, registrar=self._registrar_conversa)
         self.popups = Popups(self.raiz, self.cfg, self._atrelar_no_popup, self._resolver,
                              self.central.guardar, self.central.retirar, tema.em_uso)
+        self.notificacoes = notificacoes.Notificacoes(self._publicar_notificacoes)
+        self.alertas = Alertas(self.raiz, self._responder_notificacao, tema.em_uso,
+                               lambda: self.cfg.som)
         self.bandeja = Bandeja(self._menu, self._abrir_janela)
         self.monitor: Monitor | None = None  # o Monitor já chama _publicar ao ser criado
         self.monitor = Monitor(self.cfg, self._avisar, self._mudou, self._publicar, self._falhou)
@@ -98,6 +103,7 @@ class Daemon:
         self.monitor.start()
         self._girar_fila()
         self._vigiar_config()
+        self._vigiar_notificacoes()
         self.raiz.mainloop()
         # O mainloop só termina por encerrar()
         self.bandeja.encerrar()
@@ -170,6 +176,7 @@ class Daemon:
         opcoes = {b.nome: b for b in self.cfg.boards}
         return {"tipo": "estado", "situacao": self.situacao, "versao": VERSAO,
                 "com_windows": inicializacao.ligada(),
+                "concessao": bool(self.cfg.concessao),
                 "pausado": self.monitor.pausado, "tema": tema.escolhido(),
                 "tema_em_uso": tema.em_uso(), "pendencias": self.cfg.pendencias,
                 "resolver": os.path.isdir(self.cfg.resolver_pasta),
@@ -185,7 +192,14 @@ class Daemon:
     def _mensagens_iniciais(self) -> list[dict]:
         self._consultar_uso()
         return [self._estado(), {"tipo": "uso", **self.uso},
+                self._estado_das_notificacoes(),
                 {"tipo": "conversas", "conversas": self.conversas.resumos()}]
+
+    def _estado_das_notificacoes(self) -> dict:
+        return {"tipo": "notificacoes", "notificacoes": self.notificacoes.resumos()}
+
+    def _publicar_notificacoes(self) -> None:
+        self.servidor.publicar(self._estado_das_notificacoes())
 
     def _consultar_uso(self, agora: bool = False) -> None:
         """Pergunta ao Claude Code quanto da assinatura foi usado. Demora alguns segundos."""
@@ -237,7 +251,7 @@ class Daemon:
         c = card.comentario
         return dataclasses.asdict(card) | {
             "respondido": card.respondido,
-            "comentario": c and {"autor": c.autor, "texto": c.texto, "meu": c.meu,
+            "comentario": c and {"id": c.id, "autor": c.autor, "texto": c.texto, "meu": c.meu,
                                  "quando": f"{c.quando:%d/%m/%Y %H:%M}"},
             "quando": f"{card.quando:%d/%m/%Y %H:%M}", "cor_dono": cor_do_dono(card),
             "cor_prioridade": cor_da_prioridade(dict(card.campos).get("Prioridade", ""))}
@@ -357,6 +371,17 @@ class Daemon:
                 pass  # o popup já avisou
         self.raiz.after(1000, self._vigiar_config)
 
+    def _vigiar_notificacoes(self) -> None:
+        try:
+            self.alertas.sincronizar(self.notificacoes.vencidas())
+        except Exception:  # uma falha aqui não pode calar as próximas
+            log.exception("Falha ao mostrar uma notificação")
+        self.raiz.after(1000, self._vigiar_notificacoes)
+
+    def _responder_notificacao(self, id_: str, feito: bool) -> None:
+        self.notificacoes.responder(id_, feito)
+        self.alertas.sincronizar(self.notificacoes.vencidas())
+
     def _recarregar(self, automatico: bool = False) -> str:
         self._vigia.marcar()
         try:
@@ -413,6 +438,10 @@ class Daemon:
                 return self._atender_conversa(cmd, id_, pedido)
             if cmd.startswith("historico"):
                 return self._atender_historico(cmd, pedido)
+            if cmd.startswith("notificacao"):
+                return self._atender_notificacao(cmd, id_, pedido)
+            if cmd.startswith("concessao"):
+                return self._atender_concessao(cmd, pedido)
             if cmd == "relatorio":
                 return self._relatorio(pedido)
             if cmd.startswith("card"):
@@ -420,6 +449,66 @@ class Daemon:
             return {"texto": self._executar_pedido(cmd, id_, pedido)}
         except PedidoRecusado as e:
             return {"texto": str(e), "erro": True}
+
+    def _atender_notificacao(self, cmd: str, id_: str, pedido: dict) -> dict:
+        try:
+            match cmd:
+                case "notificacao_salvar":
+                    n = self.notificacoes.salvar(pedido, id_)
+                    feito = "alterada" if id_ else "criada"
+                case "notificacao_ligar":
+                    self.notificacoes.ligar(id_, pedido.get("ligar") is True)
+                    return {}
+                case "notificacao_apagar":
+                    n, feito = self.notificacoes.apagar(id_), "apagada"
+                case _:
+                    raise PedidoRecusado(f"Pedido desconhecido: {cmd}")
+        except notificacoes.Invalida as e:
+            raise PedidoRecusado(str(e)) from None
+        except OSError as e:
+            log.warning("Notificações não gravadas: %s", e)
+            raise PedidoRecusado("Não consegui gravar a notificação. Nada mudou.") from None
+        log.info("Notificação %s: %s", feito, n.titulo,
+                 extra=registro.no_historico(f"Notificação “{n.titulo}” {feito}"))
+        return {"texto": f"Notificação {feito}."}
+
+    def _atender_concessao(self, cmd: str, pedido: dict) -> dict:
+        """O serviço em que a concessão é gerada, só o .env conhece."""
+        servico = self.cfg.concessao
+        if not servico:
+            raise PedidoRecusado("A concessão não está configurada no .env.")
+        if servico.pendencias:
+            return {"pendencias": servico.pendencias}
+        if cmd == "concessao":
+            return {"usuario": servico.email, "extras": servico.extras}
+        if cmd != "concessao_gerar":
+            raise PedidoRecusado(f"Pedido desconhecido: {cmd}")
+        certificado = str(pedido.get("certificado") or "").strip()
+        if not certificado:
+            raise PedidoRecusado("Informe o identificador do certificado.")
+        try:
+            prazo = datetime.strptime(str(pedido.get("prazo")), "%Y-%m-%dT%H:%M")
+        except ValueError:
+            raise PedidoRecusado("Escolha a data e a hora do prazo.") from None
+        if prazo <= datetime.now():
+            raise PedidoRecusado("O prazo já passou. Escolha outro.")
+        nomes = pedido.get("sistemas")
+        nomes = [str(n).strip() for n in nomes] if isinstance(nomes, list) else []
+        if not nomes or not all(nomes):
+            raise PedidoRecusado("Informe ao menos um sistema.")
+        extras = pedido.get("extras")
+        extras = extras if isinstance(extras, dict) else {}
+        try:
+            resposta = concessao.gerar(
+                servico, str(pedido.get("usuario") or "").strip(), certificado, nomes, prazo,
+                {n: str(extras.get(n) or "").strip() or padrao
+                 for n, padrao in servico.extras.items()})
+        except ErroServico as e:
+            log.warning("Concessão não gerada: %s", e)
+            raise PedidoRecusado(str(e)) from None
+        log.info("Concessão pedida para %d sistema(s), até %s", len(nomes),
+                 f"{prazo:%d/%m/%Y %H:%M}")
+        return {"resposta": limpar(resposta)[:20_000]}
 
     def _atender_conversa(self, cmd: str, id_: str, pedido: dict) -> dict:
         c = self.conversas.obter(id_)
@@ -600,6 +689,16 @@ class Daemon:
                     raise PedidoRecusado("Este link não existe mais.")
                 navegador.abrir(card.links[n][1] if cmd == "link" else card.permalink,
                                 self.cfg.navegador)
+            case "visto":
+                card, sim = self._card(id_), pedido.get("sim") is True
+                if not self.monitor.marcar_visto(id_, str(pedido.get("comentario")), sim):
+                    raise PedidoRecusado("Os comentários deste card mudaram. Confira de novo.")
+                texto = "Retorno visto" if sim else "Retorno marcado como não visto"
+                log.info("%s: %s", card.chave, texto.lower(),
+                         extra=registro.no_historico(texto, card))
+                if sim:
+                    self.central.retirar(card)
+                    self.na_principal(lambda: self.popups.retirar(id_))
             case "atualizar":
                 if self.monitor.pausado:
                     raise PedidoRecusado("O monitoramento está pausado. Retome para atualizar.")
