@@ -18,3 +18,15 @@ class TestAtalho(unittest.TestCase):
             with mock.patch.object(atalho.subprocess, "run") as run:
                 atalho.garantir(lnk)
             run.assert_not_called()
+
+    def test_copias_com_icone_antigo_sao_corrigidas(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            copia, outro = Path(pasta) / "Meu.lnk", Path(pasta) / "Outro.lnk"
+            with mock.patch.object(caminhos, "ASSETS", caminhos.RAIZ / "antigo"):
+                atalho.garantir(copia)
+            outro.write_bytes(b"atalho de outro programa")
+            icone = str(caminhos.ASSETS / "app.ico").encode("utf-16-le")
+            self.assertNotIn(icone, copia.read_bytes())
+            atalho.corrigir_copias([Path(pasta), Path(pasta) / "nao existe"])
+            self.assertIn(icone, copia.read_bytes())
+            self.assertEqual(outro.read_bytes(), b"atalho de outro programa")

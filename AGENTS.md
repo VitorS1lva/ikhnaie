@@ -41,7 +41,7 @@ Ikhnaie.bat ─> lancador ─> daemon ─┬─ monitor ─> card ─> popup
 | `ikhnaie/ficha.py` | O card completo: campos editáveis, comentários, movimentos e conversão para o formato do Jira; sem rede |
 | `ikhnaie/popup.py` | Janelas dos cards, ações, contador, pilha e fila |
 | `ikhnaie/central.py` | Central de notificações do Windows: guardar, retirar e registro |
-| `ikhnaie/atalho.py` | Cria o atalho `Ikhnaie.lnk`, com o ícone |
+| `ikhnaie/atalho.py` | Cria o atalho `Ikhnaie.lnk`, com o ícone, e corrige as cópias dele |
 | `ikhnaie/inicializacao.py` | Liga e desliga o início junto com o Windows |
 | `abrir.pyw` | Recebe o clique na notificação (`ikhnaie:ID`) e o início com o Windows |
 | `ikhnaie/servidor.py` | Servidor local da janela: arquivos, pedidos (`POST /pedir`) e eventos (SSE) |
@@ -118,7 +118,7 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Popup aberto fora da tela:** o Tk só calcula a quebra de linha de janelas já exibidas. O popup nasce fora da tela, é medido e então posicionado.
 - **Saída forçada do daemon:** em raras ocasiões o `mainloop` do Tk demorou a atender o pedido de encerrar. A causa não foi encontrada. Depois de 5 s o daemon sai à força e registra no log onde estava.
 - **Central de notificações pelo PowerShell:** a API é WinRT, que a biblioteca padrão não alcança. O script é fixo e o conteúdo vai pela entrada padrão. O clique chega por um endereço (`ikhnaie:ID`) porque receber direto exigiria um servidor COM. Como qualquer página pode abrir esse endereço, ele só mostra o popup e nunca age no card.
-- **Atalho criado pelo daemon:** o Windows não permite trocar o ícone de um `.bat`, só o de um atalho. O `Ikhnaie.lnk` guarda caminhos completos, por isso não é versionado e é refeito se o projeto mudar de pasta.
+- **Atalho criado pelo daemon:** o Windows não permite trocar o ícone de um `.bat`, só o de um atalho. O `Ikhnaie.lnk` guarda caminhos completos, por isso não é versionado e é refeito se o projeto mudar de pasta. Cópias na área de trabalho e na barra de tarefas são corrigidas ao abrir, porque guardam o ícone de quando foram feitas. Se `app.ico` mudar de nome, é isso que as atualiza.
 - **Início com o Windows pelo registro (`Run`):** é por usuário e dispensa administrador. O valor fica só no registro, sem cópia nas preferências, para o switch mostrar sempre a verdade, inclusive se a pessoa desativar pelo Gerenciador de Tarefas. Se a pasta mudar, o daemon refaz o caminho ao abrir. Os testes usam outra chave: nunca mexa na de quem roda.
 - **Identidade da janela:** sem um `AppUserModelID` próprio, a barra de tarefas juntaria a janela aos outros programas em Python.
 - **Conversa dentro do daemon:** é o que permite fechar a janela com o Claude trabalhando. Em troca, encerrar o daemon interrompe o Claude; a cópia de trabalho fica e a conversa pode continuar dela.

@@ -89,7 +89,7 @@ class Daemon:
 
     def executar(self) -> None:
         central.registrar()
-        threading.Thread(target=atalho.garantir, name="atalho", daemon=True).start()
+        threading.Thread(target=self._cuidar_dos_atalhos, name="atalho", daemon=True).start()
         inicializacao.corrigir()
         self.servidor.iniciar()
         self.recados.iniciar()
@@ -103,6 +103,11 @@ class Daemon:
         log.info("Sessão encerrada após %s", self._duracao())
         self._despedir()
         logging.shutdown()
+
+    @staticmethod
+    def _cuidar_dos_atalhos() -> None:
+        atalho.garantir()
+        atalho.corrigir_copias()
 
     # --- thread principal ---
 

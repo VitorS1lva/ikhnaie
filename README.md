@@ -9,7 +9,7 @@
 
 **Ikhnaie: fica de olho nos seus boards do Jira, avisa de cada card novo e ajuda você a resolvê-lo.**
 
-![Versão 1.0.9](https://img.shields.io/badge/vers%C3%A3o-1.0.9-011586?style=flat-square&labelColor=white)
+![Versão 1.0.10](https://img.shields.io/badge/vers%C3%A3o-1.0.10-011586?style=flat-square&labelColor=white)
 ![Windows 11](https://img.shields.io/badge/Windows-11-011586?style=flat-square&labelColor=white)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-011586?style=flat-square&labelColor=white)
 ![Jira Cloud](https://img.shields.io/badge/Jira-Cloud-011586?style=flat-square&labelColor=white)
@@ -428,7 +428,7 @@ Em `TRACE`, o conteúdo completo dos cards novos vai para o arquivo. Se os cards
 ### Observações
 
 - As conversas e o histórico têm conteúdo dos cards e do código, e as conversas, também as imagens que você mandar. Tudo fica só em `data/`, no seu PC, sem criptografia.
-- Se você fixou o Ikhnaie na barra de tarefas ou copiou o atalho antes da troca de ícone, refaça: a cópia aponta para o ícone antigo.
+- Se um atalho na área de trabalho ou na barra de tarefas ainda mostrar o ícone antigo, abra o Ikhnaie: ele corrige as cópias sozinho. Se o Windows demorar a mostrar o novo, tecle `F5` na área de trabalho.
 - O Windows 11 costuma esconder ícones novos. Para deixar o símbolo sempre visível, clique na seta `^` da barra de tarefas e arraste-o para fora.
 - Para usar a central de notificações, o Ikhnaie registra o próprio nome e o endereço `ikhnaie:` no Registro do Windows, só para o seu usuário (`HKCU\Software\Classes`). Se mudar o projeto de pasta, abra o `Ikhnaie.bat` uma vez para atualizar.
 - Os logs antigos não são apagados automaticamente.
