@@ -1,6 +1,7 @@
 import json
 import threading
 import unittest
+from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -71,6 +72,33 @@ class TestApi(unittest.TestCase):
                          ["5", "14"])
         self.assertEqual(Servidor.pedidos[-1][2]["orderBy"], "-created")
         self.assertEqual(len(Servidor.pedidos), 2)
+
+    def test_entregues_no_periodo(self):
+        def feito(id_, quando):
+            return {"id": id_, "fields": {"statuscategorychangedate": quando.astimezone().strftime(
+                "%Y-%m-%dT%H:%M:%S.000%z")}}
+        Servidor.respostas = {
+            "field": (200, {}, [
+                {"name": "Desenvolvedor", "schema": {"type": "user", "customId": 77}},
+                {"name": "Desenvolvedor", "schema": {"type": "string", "customId": 78}},
+                {"name": "Resumo"}]),
+            "myself": (200, {}, {"accountId": "eu"}),
+            "jql": (200, {}, {"issues": [feito("4", datetime(2026, 11, 1, 0, 1)),
+                                         feito("3", datetime(2026, 10, 31, 23, 59))],
+                              "nextPageToken": "B"}),
+            "jqlB": (200, {}, {"issues": [feito("2", datetime(2026, 10, 1, 0, 0)),
+                                          feito("1", datetime(2026, 9, 30, 23, 59))]})}
+        achados = self.api.entregues(date(2026, 10, 1), date(2026, 10, 31))
+        self.assertEqual([(d.day, i["id"]) for d, i in achados], [(31, "3"), (1, "2")])
+        jql = Servidor.pedidos[1][2]["jql"]
+        self.assertIn("(assignee = currentUser() OR cf[77] = currentUser())", jql)
+        self.assertIn('>= "2026-09-30"', jql)
+        self.assertIn('< "2026-11-02"', jql)
+        Servidor.respostas["jql"] = (200, {}, {"issues": []})
+        Servidor.respostas["myself"] = (401, {}, {})
+        with self.assertRaises(ErroJira):  # vazio pode ser token inválido
+            self.api.entregues(None, date(2026, 10, 31))
+        self.assertEqual(sum(p[1].endswith("field") for p in Servidor.pedidos), 1)
 
     def test_board_e_colunas(self):
         Servidor.respostas = {

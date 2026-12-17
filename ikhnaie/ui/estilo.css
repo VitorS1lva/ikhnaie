@@ -113,6 +113,8 @@ main:focus { outline: none; }
 #situacao:hover { background: var(--suave); }
 #situacao span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .linha { display: flex; gap: 6px; align-items: center; }
+.assinatura { display: grid; justify-items: center; gap: 4px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--linha); font-size: 12px; color: var(--texto-2); }
+.assinatura .logo { width: 30px; height: 34px; }
 .icone { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 8px; }
 .icone:hover { background: var(--suave); }
 .icone svg { width: 18px; height: 18px; }
@@ -384,9 +386,27 @@ details[open] > summary::after { rotate: 45deg; }
 .limpar label { display: flex; align-items: center; gap: 10px; }
 .limpar input { padding: 6px 10px; min-height: 36px; border: 1px solid var(--linha); border-radius: 9px; background: var(--fundo); }
 
+/* --- relatório --- */
+.relatorio { max-width: 860px; }
+.periodo { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 12px 0 4px; }
+.periodo label { display: flex; align-items: center; gap: 10px; color: var(--texto-2); }
+.periodo input { min-height: 36px; padding: 6px 10px; border: 1px solid var(--linha); border-radius: 9px; background: var(--fundo); color: var(--texto); }
+#entregues { transition: opacity .15s; }
+#entregues.buscando { opacity: .45; }
+#entregues > .botao { margin-top: 18px; }
+#entregues h2 { display: flex; align-items: baseline; gap: 10px; padding: 22px 0 8px; font-size: 15px; font-weight: 600; border-bottom: 1px solid var(--linha); }
+#entregues h2 span { font: 400 13px/1.5 var(--texto-fonte); color: var(--texto-2); }
+#entregues li + li { border-top: 1px solid var(--suave); }
+#entregues li button { display: grid; grid-template-columns: 56px minmax(0, 1fr); width: 100%; padding: 10px 0; }
+#entregues li button:hover b { text-decoration: underline; }
+#entregues time { color: var(--texto-2); font-size: 13px; line-height: 22px; font-variant-numeric: tabular-nums; }
+#entregues li b { margin-right: 8px; font-weight: 600; color: var(--destaque); }
+#entregues li button > span { overflow-wrap: anywhere; }
+#entregues small { display: block; font-size: 13px; color: var(--texto-2); }
+
 /* --- histórico --- */
 #ir-historico { margin-top: 8px; }
-#ir-historico svg { width: 18px; height: 18px; flex: none; }
+#ir-historico svg, #ir-relatorio svg { width: 18px; height: 18px; flex: none; }
 .historico { max-width: 860px; }
 .historico header { margin-bottom: 20px; }
 .procurar { display: flex; align-items: center; gap: 10px; padding: 0 14px; border: 1px solid var(--linha); border-radius: 12px; background: var(--superficie); }
@@ -401,7 +421,6 @@ details[open] > summary::after { rotate: 45deg; }
 #eventos > .botao { margin-top: 18px; }
 #eventos > .nada { margin-top: 20px; }
 #eventos h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 20px 0 8px; font-size: 15px; font-weight: 600; border-bottom: 1px solid var(--linha); }
-#eventos h2::first-letter { text-transform: uppercase; }
 #eventos h2 span { font: 400 13px/1.5 var(--texto-fonte); color: var(--texto-2); }
 #eventos li { display: grid; grid-template-columns: 56px minmax(0, 1fr); padding: 9px 0; }
 #eventos li + li { border-top: 1px solid var(--suave); }

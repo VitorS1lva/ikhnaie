@@ -9,7 +9,7 @@
 
 **Ikhnaie: fica de olho nos seus boards do Jira, avisa de cada card novo e ajuda você a resolvê-lo.**
 
-![Versão 1.0.10](https://img.shields.io/badge/vers%C3%A3o-1.0.10-011586?style=flat-square&labelColor=white)
+![Versão 2.0.1](https://img.shields.io/badge/vers%C3%A3o-2.0.1-011586?style=flat-square&labelColor=white)
 ![Windows 11](https://img.shields.io/badge/Windows-11-011586?style=flat-square&labelColor=white)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-011586?style=flat-square&labelColor=white)
 ![Jira Cloud](https://img.shields.io/badge/Jira-Cloud-011586?style=flat-square&labelColor=white)
@@ -52,6 +52,7 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 | **Mostra de quem é** | Cores para o dono, a prioridade e o board de cada card |
 | **Tema claro e escuro** | Branco e azul ou preto e branco, na janela e nos popups |
 | **Discreto** | Fica na bandeja do Windows. A janela pode ser fechada sem interromper nada |
+| **Mostra o que você entregou** | Um relatório com os cards concluídos em qualquer período |
 | **Tudo registrado** | Um histórico pesquisável com os cards, as suas escolhas, as conversas e os erros de todas as sessões |
 
 <div align="center">
@@ -95,7 +96,7 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 
 ## Β · Como usar
 
-Abra o **`Ikhnaie.bat`** ou o atalho. Ao abrir, a logo se desenha na tela e vai para o menu; um clique ou `Esc` pula a animação. À esquerda ficam o histórico, os boards e as conversas com o Claude. Cada board mostra, por coluna, os cards que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Clique em um card para [abri-lo por inteiro](#card), ou arraste-o para mudar de coluna. Com a janela estreita, no canto da tela, as colunas ficam uma sobre a outra.
+Abra o **`Ikhnaie.bat`** ou o atalho. Ao abrir, a logo se desenha na tela e vai para o menu; um clique ou `Esc` pula a animação. À esquerda ficam o histórico, o relatório, os boards e as conversas com o Claude. Cada board mostra, por coluna, os cards que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Clique em um card para [abri-lo por inteiro](#card), ou arraste-o para mudar de coluna. Com a janela estreita, no canto da tela, as colunas ficam uma sobre a outra.
 
 As cores dizem em que pé está cada card:
 
@@ -158,6 +159,21 @@ Mostra o que aconteceu na sessão atual: cards que chegaram, o que você escolhe
 A pesquisa procura em todas as sessões por card, sistema (o nome do repositório) ou qualquer palavra, com ou sem acento. Com mais de uma palavra, mostra só o que tem todas. Clicar em um card abre a conversa dele, os detalhes ou o Jira, nessa ordem, conforme o que ainda existir.
 
 Nada é apagado sozinho. Em **Ajustes > Histórico** você vê o tamanho e apaga o que for anterior a uma data. Apagar uma conversa também tira as mensagens dela do histórico.
+
+### Relatório
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/telas/relatorio-escuro.png">
+  <img src="assets/telas/relatorio-claro.png" alt="Relatório de exemplo, com os cards entregues por mês e o filtro de datas" width="860">
+</picture>
+
+</div>
+
+Mostra os cards que você entregou, separados por mês e com o total de cada tipo. Escolha um período pronto (este mês, mês passado, este ano ou tudo) ou as datas em **De** e **Até**, que também entram na conta. Com **De** vazio, vale desde o primeiro card. Clique em um card para abri-lo.
+
+Conta como entregue o card que está concluído no Jira e tem você como responsável ou no campo **Desenvolvedor**. A data é a da conclusão. Um card reaberto sai do relatório até ser concluído de novo. Os dados vêm do Jira a cada consulta, de todos os projetos que você acessa, e não só dos boards monitorados.
 
 <div align="center">
 

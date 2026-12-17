@@ -105,6 +105,7 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Coluna sem alerta é lembrada com outra marca** (`monitor.FORA`): assim, um card que volta a uma coluna com alerta avisa de novo. Um card que quem usa acabou de mover pela janela não avisa por 10 minutos.
 - **Concluídos só dos últimos 14 dias** com `todas`: são centenas, e a consulta se repete a cada ciclo.
 - **Resposta é o último comentário não ser de quem usa:** comparar `updated` avisaria também de edições e mudanças de coluna. O estado guarda o id do último comentário avisado em cada card. A busca do Jira corta os comentários de cards longos; nesse caso, o último é pedido à parte.
+- **Relatório pelo Jira, e não pelo histórico:** o histórico só sabe do que aconteceu com o daemon aberto. A data é `statusCategoryChangedDate`, porque `resolutiondate` fica vazia em muitos fluxos. A busca pega um dia a mais de cada lado e a data deste PC decide, já que o fuso do perfil no Jira pode ser outro.
 - **Lista vazia confere o acesso:** com token inválido, o Jira pode tratar a consulta como anônima e responder vazio em vez de erro.
 - **Redirecionamentos bloqueados e só `.atlassian.net`:** o `urllib` repassaria o token ao destino.
 - **Símbolo por tema:** azul no claro e branco no escuro, dentro da janela e nos popups. O ícone do programa é sempre azul sobre branco. O da bandeja tem fundo transparente e segue a barra de tarefas, não o tema escolhido: branco na escura e azul na clara.

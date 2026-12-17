@@ -13,6 +13,7 @@ const ICONES = {
   relogio: "M12 7.5V12l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
   busca: "M20 20l-4.4-4.4M17.5 10.75a6.75 6.75 0 1 1-13.5 0 6.75 6.75 0 0 1 13.5 0Z",
   atualizar: "M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6",
+  relatorio: "M9 5H6v15h12V5h-3M9 3.5h6v3H9ZM8.8 13.4l2.2 2.2 4.2-4.4",
   pasta: "M3 6.5h6l2 2.5h10v10H3Z",
 };
 
@@ -45,6 +46,7 @@ function desenho(tag, props, ...filhos) {
 }
 
 const icone = (nome) => desenho("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, desenho("path", { d: ICONES[nome] }));
+const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const porcento = (n) => `${Math.round(n * 100)}%`;
 
 const botao = (texto, acao, classe = "", extra = {}) =>
@@ -116,10 +118,11 @@ function desenharLateral() {
   const texto = ok ? "Monitorando" : s.charAt(0).toUpperCase() + s.slice(1);
   $("#situacao").replaceChildren(el("span", { classe: `ponto ${ok ? "ok" : erro ? "erro" : ""}` }), el("span", {}, texto));
   $("#situacao").title = estado.pausado ? "Retomar o monitoramento" : "Ver ajustes";
-  for (const nome of ["ajustes", "historico"]) {
+  for (const nome of ["ajustes", "historico", "relatorio"]) {
     if (r.nome === nome) $(`#ir-${nome}`).setAttribute("aria-current", "page");
     else $(`#ir-${nome}`).removeAttribute("aria-current");
   }
+  $("#versao").textContent = `Versão ${estado.versao}`;
   const escuro = estado.tema_em_uso === "escuro";
   $("#trocar-tema").replaceChildren(icone(escuro ? "sol" : "lua"));
   $("#trocar-tema").setAttribute("aria-label", escuro ? "Usar tema claro" : "Usar tema escuro");
@@ -927,7 +930,7 @@ function desenharEventos() {
   }
   const nada = h.busca ? `Nada encontrado para “${h.busca}”.` : "Nada por aqui ainda.";
   lista.replaceChildren(...(grupos.length ? grupos.map((g) => el("section", {},
-    el("h2", {}, g.dia, el("span", {}, g.sessao === h.sessao ? "sessão atual"
+    el("h2", {}, maiuscula(g.dia), el("span", {}, g.sessao === h.sessao ? "sessão atual"
       : `sessão de ${data(g.sessao, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`)),
     el("ul", {}, g.eventos.map(linhaDoEvento)))) : [el("p", { classe: "nada" }, nada)]));
   if (h.mais) lista.append(botao("Mostrar mais", () => carregarHistorico(true)));
@@ -991,6 +994,73 @@ function receberEvento(e) {
   else desenharEventos();
 }
 
+// --- relatório ---
+
+const relatorio = { inicio: null, fim: null, periodo: "mes", pedido: 0 };
+const iso = (d) => d.toLocaleDateString("sv"); // AAAA-MM-DD
+const PERIODOS = [
+  ["mes", "Este mês", (h) => [iso(new Date(h.getFullYear(), h.getMonth(), 1)), iso(h)]],
+  ["anterior", "Mês passado", (h) => [iso(new Date(h.getFullYear(), h.getMonth() - 1, 1)), iso(new Date(h.getFullYear(), h.getMonth(), 0))]],
+  ["ano", "Este ano", (h) => [iso(new Date(h.getFullYear(), 0, 1)), iso(h)]],
+  ["tudo", "Tudo", (h) => ["", iso(h)]],
+];
+
+function desenharRelatorio() {
+  if ($("#entregues")) return;
+  const p = relatorio;
+  let espera;
+  const data = (id, rotulo) => el("label", {}, rotulo, el("input", { type: "date", id, min: "2000-01-01", max: "2100-12-31",
+    // Digitar o ano muda a data a cada tecla: espera terminar
+    onchange: () => { p.periodo = ""; clearTimeout(espera); espera = setTimeout(carregarRelatorio, 500); } }));
+  trocarPrincipal(el("div", { classe: "pagina" }, el("div", { classe: "relatorio" },
+    el("header", {}, el("h1", {}, "Relatório"), el("p", { classe: "sub", id: "resumo-relatorio", role: "status" })),
+    el("div", { classe: "filtros", role: "group", "aria-label": "Período" }, PERIODOS.map(([id, nome]) =>
+      el("button", { type: "button", "data-periodo": id, onclick: () => { clearTimeout(espera); p.periodo = id; carregarRelatorio(); } }, nome))),
+    el("div", { classe: "periodo" }, data("de", "De"), data("ate", "Até")),
+    el("div", { id: "entregues" }))));
+  // Guardado enquanto a janela está aberta: ao voltar, o período é o mesmo
+  if (!p.periodo) [$("#de").value, $("#ate").value] = [p.inicio, p.fim];
+  carregarRelatorio();
+}
+
+async function carregarRelatorio() {
+  const p = relatorio, n = ++p.pedido, de = $("#de"), ate = $("#ate"), lista = $("#entregues");
+  if (!lista) return;
+  const atalho = PERIODOS.find(([id]) => id === p.periodo);
+  if (atalho) [de.value, ate.value] = atalho[2](new Date());
+  document.querySelectorAll("[data-periodo]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.periodo === p.periodo)));
+  Object.assign(p, { inicio: de.value, fim: ate.value });
+  const resumo = (texto) => { $("#resumo-relatorio").textContent = texto; };
+  const problema = de.validity.badInput || !ate.value || !ate.validity.valid || !de.validity.valid ? "Escolha as duas datas."
+    : de.value > ate.value ? "A data inicial é depois da final." : "";
+  if (problema) {
+    lista.replaceChildren();
+    return resumo(problema);
+  }
+  resumo("Buscando no Jira…");
+  lista.classList.add("buscando");
+  const r = await pedir("relatorio", { inicio: p.inicio, fim: p.fim });
+  if (n !== p.pedido || !lista.isConnected) return;
+  lista.classList.remove("buscando");
+  if (r.erro) {
+    resumo("Não consegui montar o relatório.");
+    return lista.replaceChildren(botao("Tentar de novo", carregarRelatorio));
+  }
+  const tipos = new Map(), meses = new Map();
+  for (const c of r.cards) {
+    tipos.set(c.tipo, (tipos.get(c.tipo) || 0) + 1);
+    const mes = c.dia.slice(0, 7);
+    meses.set(mes, [...(meses.get(mes) || []), c]);
+  }
+  const porTipo = [...tipos].sort((a, b) => b[1] - a[1]).map(([tipo, q]) => `${q} ${tipo || "sem tipo"}`);
+  resumo(`${quantos(r.cards.length, "card entregue", "cards entregues")}${porTipo.length > 1 ? `: ${porTipo.join(", ")}` : ""}.`);
+  lista.replaceChildren(...[...meses].map(([mes, cards]) => el("section", {},
+    el("h2", {}, maiuscula(new Date(`${mes}-01T12:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" })), el("span", {}, quantos(cards.length, "card", "cards"))),
+    el("ul", {}, cards.map((c) => el("li", {}, el("button", { type: "button", "data-card": c.id, "aria-haspopup": "dialog", onclick: () => abrirCard(c.id) },
+      el("time", { datetime: c.dia }, c.dia.split("-").reverse().slice(0, 2).join("/")),
+      el("span", {}, el("b", {}, c.chave), el("span", {}, c.resumo), el("small", {}, [c.tipo, c.projeto].filter(Boolean).join(" · "))))))))));
+}
+
 // --- navegação ---
 
 function trocarPrincipal(novo) {
@@ -1010,6 +1080,7 @@ function navegar() {
   if (r.nome === "conversa") abrirConversa(r.alvo);
   else if (r.nome === "ajustes") desenharAjustes();
   else if (r.nome === "historico") desenharHistorico();
+  else if (r.nome === "relatorio") desenharRelatorio();
   else desenharBoard(+r.alvo);
 }
 
@@ -1023,7 +1094,7 @@ function receber(msg) {
       if (!anterior) abertura(); // só agora se sabe o tema
       // A conversa não depende dos boards: redesenhar apagaria o que está sendo escrito
       if (rota().nome === "conversa" && aberta) desenharLateral();
-      else if (rota().nome === "historico" && $("#eventos")) { // nem perder a página em que se está
+      else if ((rota().nome === "historico" && $("#eventos")) || (rota().nome === "relatorio" && $("#entregues"))) { // nem perder a página em que se está
         desenharLateral();
         atualizarFicha();
       }
@@ -1076,6 +1147,7 @@ $("#atualizar").addEventListener("click", async (e) => {
   b.disabled = false;
   b.classList.remove("girando");
 });
+$("#ir-relatorio").append(icone("relatorio"), el("span", { classe: "texto" }, "Relatório"));
 $("#ir-historico").append(icone("relogio"), el("span", { classe: "texto" }, "Histórico"));
 addEventListener("hashchange", navegar);
 addEventListener("keydown", (e) => {

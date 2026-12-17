@@ -8,6 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 
 from . import ficha
 from .card import Card, do_jira, limpar, texto_adf
@@ -16,6 +17,7 @@ from .config import Board, Config
 CAMPOS = ("summary,description,status,priority,issuetype,assignee,reporter,project,"
           "created,duedate")
 MAX_CARDS = 500
+MAX_ENTREGUES = 3000
 DIAS_CONCLUIDOS = 14  # como nos boards do Jira, o que foi concluído antes disso não aparece
 COMENTARIOS_MAX = 100
 _SUMIU = "o card não existe mais ou você não tem acesso a ele"
@@ -67,6 +69,7 @@ class Api:
         self._cabecalhos = {"Authorization": f"Basic {credencial}", "Accept": "application/json",
                             "Content-Type": "application/json"}
         self._http = urllib.request.build_opener(_SemRedirecionar)
+        self._desenvolvedor: list[int] | None = None  # ids do campo, lidos uma vez
 
     def _pedir(self, metodo: str, caminho: str, corpo: dict | None = None, **params):
         url = self._base + caminho + ("?" + urllib.parse.urlencode(params) if params else "")
@@ -173,6 +176,46 @@ class Api:
                     self._completar_comentarios(i)
                 return issues
             params["nextPageToken"] = r["nextPageToken"]
+
+    def entregues(self, inicio: date | None, fim: date) -> list[tuple[date, dict]]:
+        """Cards concluídos de quem usa no período, do mais novo ao mais antigo.
+
+        São os que estão com a pessoa ou têm ela como desenvolvedora: em alguns fluxos quem
+        conclui é outra pessoa, e o card termina com ela.
+        """
+        if self._desenvolvedor is None:
+            self._desenvolvedor = [
+                int(c["schema"]["customId"]) for c in self._pedir("GET", "api/3/field")
+                if igual(c.get("name", ""), "Desenvolvedor")
+                and (c.get("schema") or {}).get("type") == "user" and "customId" in c["schema"]]
+        donos = " OR ".join(["assignee = currentUser()", *(
+            f"cf[{n}] = currentUser()" for n in self._desenvolvedor)])
+        # O Jira conta os dias no fuso do perfil de lá, que pode ser outro: busca um dia a mais
+        # de cada lado, e quem decide é a data deste PC
+        um = timedelta(days=1)
+        jql = f'statusCategory = Done AND ({donos})'
+        if inicio:
+            jql += f' AND statusCategoryChangedDate >= "{inicio - um}"'
+        jql += f' AND statusCategoryChangedDate < "{fim + 2 * um}"'
+        params = {"jql": jql + " ORDER BY statusCategoryChangedDate DESC", "maxResults": 100,
+                  "fields": "summary,status,priority,issuetype,assignee,project,created,"
+                            "statuscategorychangedate"}
+        achados: list[tuple[date, dict]] = []
+        while True:
+            r = self._pedir("GET", "api/3/search/jql", **params)
+            for i in r["issues"]:
+                dia = datetime.fromisoformat(
+                    i["fields"]["statuscategorychangedate"]).astimezone().date()
+                if (not inicio or inicio <= dia) and dia <= fim:
+                    achados.append((dia, i))
+            if len(achados) > MAX_ENTREGUES:
+                raise ErroJira(f"há mais de {MAX_ENTREGUES} cards; escolha um período menor")
+            if not r.get("nextPageToken"):
+                break
+            params["nextPageToken"] = r["nextPageToken"]
+        if not achados:
+            self.eu()  # com token inválido, o Jira pode responder vazio em vez de erro
+        return achados
 
     def _completar_comentarios(self, issue: dict) -> None:
         """A busca traz só parte dos comentários de um card longo, e o último pode faltar."""

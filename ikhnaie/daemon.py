@@ -16,7 +16,7 @@ import threading
 import time
 import tkinter as tk
 import traceback
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Callable
 from urllib.parse import quote
@@ -59,6 +59,7 @@ class Daemon:
 
         self.situacao = "iniciando"
         self._abertos: dict[str, Card] = {}  # cards que a janela abriu por inteiro
+        self._entregues: dict[str, Card] = {}  # cards do relatório, que podem ser abertos
         self._fila: queue.Queue[Callable[[], None]] = queue.Queue()
         self._encerrando = False
         self._ultima_volta = time.monotonic()
@@ -412,6 +413,8 @@ class Daemon:
                 return self._atender_conversa(cmd, id_, pedido)
             if cmd.startswith("historico"):
                 return self._atender_historico(cmd, pedido)
+            if cmd == "relatorio":
+                return self._relatorio(pedido)
             if cmd.startswith("card"):
                 return self._atender_card(cmd, id_, pedido)
             return {"texto": self._executar_pedido(cmd, id_, pedido)}
@@ -459,7 +462,7 @@ class Daemon:
 
     def _card(self, id_: str) -> Card:
         """A janela só manda o id: endereços e dados vêm do card que o daemon conhece."""
-        card = self.monitor.card(id_) or self._abertos.get(id_)
+        card = self.monitor.card(id_) or self._abertos.get(id_) or self._entregues.get(id_)
         if not card:
             raise PedidoRecusado("Este card não está mais nas colunas monitoradas.")
         return card
@@ -503,6 +506,30 @@ class Daemon:
             raise PedidoRecusado("O Jira não respondeu. " + (
                 "Confira no card se a mudança foi feita antes de repetir." if altera
                 else "Tente de novo.")) from None
+
+    def _relatorio(self, pedido: dict) -> dict:
+        try:
+            inicio = date.fromisoformat(pedido["inicio"]) if pedido.get("inicio") else None
+            fim = date.fromisoformat(str(pedido.get("fim")))
+            if not 2000 <= (inicio or fim).year <= fim.year <= 2100 or (inicio or fim) > fim:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise PedidoRecusado("Escolha um período válido.") from None
+        try:
+            api, eu = self.monitor.api()
+            achados = [(dia, do_jira(bruto, self.cfg.site, eu=eu))
+                       for dia, bruto in api.entregues(inicio, fim)]
+        except (ErroJira, LimiteDeUso) as e:
+            log.warning("Relatório recusado: %s", e)
+            raise PedidoRecusado(f"{str(e)[:1].upper()}{str(e)[1:]}.") from None
+        except (OSError, KeyError, ValueError, NaoEncontrado) as e:
+            log.warning("Relatório falhou: %s", e)
+            raise PedidoRecusado("O Jira não respondeu. Tente de novo.") from None
+        self._entregues.update((c.id, c) for _, c in achados)
+        return {"cards": [
+            {"id": c.id, "chave": c.chave, "resumo": c.resumo, "projeto": c.origem,
+             "tipo": dict(c.campos).get("Tipo", ""), "dia": dia.isoformat()}
+            for dia, c in achados]}
 
     def _registrar_mudanca(self, card: Card, texto: str) -> None:
         log.info("%s: %s", card.chave, texto, extra=registro.no_historico(texto, card))
