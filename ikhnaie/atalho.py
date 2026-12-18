@@ -1,10 +1,14 @@
-"""Atalhos com o ícone do Ikhnaie. O Windows não permite trocar o ícone de um `.bat`."""
+"""Atalhos com o ícone do Ikhnaie, que abrem o programa sem console.
+
+O Windows não permite trocar o ícone de um `.bat`, e todo `.bat` abre uma janela de console.
+"""
 from __future__ import annotations
 
 import ctypes
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 from . import caminhos, registro
@@ -18,6 +22,7 @@ $ErrorActionPreference = 'Stop'
 $d = [Console]::In.ReadToEnd() | ConvertFrom-Json
 $a = (New-Object -ComObject WScript.Shell).CreateShortcut($d.arquivo)
 $a.TargetPath = $d.alvo
+$a.Arguments = $d.argumentos
 $a.WorkingDirectory = $d.pasta
 $a.IconLocation = $d.icone + ',0'
 $a.Description = 'Ikhnaie'
@@ -34,15 +39,18 @@ def _pastas() -> list[Path]:
             if p]
 
 
+def _cita(arquivo: Path, caminho: Path) -> bool:
+    dados, texto = arquivo.read_bytes().lower(), str(caminho).lower()
+    return any(texto.encode(c, "replace") in dados for c in ("mbcs", "utf-16-le"))
+
+
 def _e_nosso(arquivo: Path) -> bool:
-    """Se o atalho abre o Ikhnaie.bat desta pasta."""
-    dados = arquivo.read_bytes().lower()
-    alvo = str(caminhos.RAIZ / "Ikhnaie.bat").lower()
-    return any(alvo.encode(c, "replace") in dados for c in ("mbcs", "utf-16-le"))
+    """Se o atalho abre o Ikhnaie desta pasta. Os antigos abriam o Ikhnaie.bat."""
+    return any(_cita(arquivo, caminhos.RAIZ / n) for n in ("abrir.pyw", "Ikhnaie.bat"))
 
 
 def corrigir_copias(pastas: list[Path] | None = None) -> None:
-    """Uma cópia antiga do atalho guarda o ícone que o programa tinha quando foi feita."""
+    """Uma cópia antiga do atalho guarda o ícone e o destino de quando foi feita."""
     for pasta in _pastas() if pastas is None else pastas:
         for arquivo in pasta.glob("*.lnk"):
             try:
@@ -54,17 +62,19 @@ def corrigir_copias(pastas: list[Path] | None = None) -> None:
 
 
 def garantir(arquivo: Path = ARQUIVO) -> None:
-    """Cria o atalho se ele faltar, tiver outro ícone ou apontar para outra pasta.
+    """Cria o atalho se ele faltar, tiver outro ícone ou abrir outra coisa.
 
     Pode levar um segundo.
     """
-    icone = str(caminhos.ASSETS / "app.ico")
+    icone = caminhos.ASSETS / "app.ico"
+    pythonw, script = Path(sys.executable).with_name("pythonw.exe"), caminhos.RAIZ / "abrir.pyw"
     try:
-        # O atalho guarda caminhos completos: se o projeto mudou de pasta, é preciso refazer
-        if arquivo.exists() and icone.encode("utf-16-le") in arquivo.read_bytes():
+        # O atalho guarda caminhos completos: se o projeto ou o Python mudaram de pasta, é
+        # preciso refazer
+        if arquivo.exists() and all(_cita(arquivo, c) for c in (icone, pythonw, script)):
             return
-        dados = {"arquivo": str(arquivo), "alvo": str(caminhos.RAIZ / "Ikhnaie.bat"),
-                 "pasta": str(caminhos.RAIZ), "icone": icone}
+        dados = {"arquivo": str(arquivo), "alvo": str(pythonw), "argumentos": f'"{script}"',
+                 "pasta": str(caminhos.RAIZ), "icone": str(icone)}
         r = subprocess.run([str(POWERSHELL), "-NoProfile", "-NonInteractive", "-Command", _SCRIPT],
                            input=json.dumps(dados), capture_output=True, text=True,
                            errors="replace", timeout=30,

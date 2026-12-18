@@ -19,7 +19,6 @@ CAMPOS = ("summary,description,status,priority,issuetype,assignee,reporter,proje
           "created,duedate")
 MAX_CARDS = 500
 MAX_ENTREGUES = 3000
-DIAS_CONCLUIDOS = 14  # como nos boards do Jira, o que foi concluído antes disso não aparece
 COMENTARIOS_MAX = 100
 _SUMIU = "o card não existe mais ou você não tem acesso a ele"
 
@@ -137,9 +136,13 @@ class Api:
                 raise ErroJira(f"o board {board.nome} não tem a coluna {nome}. Colunas: {nomes}")
             return coluna
 
+        # A coluna não diz se é de concluídos: quem diz é a categoria de cada status
+        concluidos = {str(s["id"]) for s in self._pedir("GET", "api/3/status")
+                      if s["statusCategory"]["key"] == "done"} if board.todas else set()
         status: dict[str, str] = {}
         for coluna in existentes if board.todas else map(achar, board.colunas):
-            status.update((str(s["id"]), limpar(coluna["name"])) for s in coluna["statuses"])
+            status.update((str(s["id"]), limpar(coluna["name"])) for s in coluna["statuses"]
+                          if str(s["id"]) not in concluidos)
         if not status:
             raise ErroJira(f"o board {board.nome} não tem colunas com status")
 
@@ -147,9 +150,6 @@ class Api:
                   f"status IN ({', '.join(str(int(s)) for s in status)})"]
         if extra := (cfg.get("subQuery") or {}).get("query"):
             partes.append(f"({extra})")
-        if board.todas:
-            partes.append("(statusCategory != Done OR "
-                          f"statusCategoryChangedDate >= -{DIAS_CONCLUIDOS}d)")
         donos = "assignee = currentUser() OR assignee IS EMPTY"
         if outros:
             donos += " OR assignee IN ({})".format(", ".join(json.dumps(i) for i in outros))

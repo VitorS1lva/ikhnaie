@@ -10,6 +10,7 @@ import ctypes
 import json
 import os
 import platform
+import sys
 import threading
 import uuid
 import winreg
@@ -405,11 +406,12 @@ def _definir_grupo(janela: int, icone: str) -> None:
     obter.argtypes = [w.HWND, P, P]
     obter(janela, _IPROPERTYSTORE, ctypes.byref(loja))
     definir = _metodo(loja.value, 6, P, P)
+    # Sem console, como em atalho.py
+    abrir = f'"{Path(sys.executable).with_name("pythonw.exe")}" "{caminhos.RAIZ / "abrir.pyw"}"'
     try:
         # O que abrir, com que ícone e nome, se a janela for fixada na barra.
         # O grupo (5) vai por último: é ele que faz a barra ler os outros.
-        for pid, texto in ((2, f'"{caminhos.RAIZ / "Ikhnaie.bat"}"'), (3, f"{icone},0"),
-                           (4, "Ikhnaie"), (5, APP)):
+        for pid, texto in ((2, abrir), (3, f"{icone},0"), (4, "Ikhnaie"), (5, APP)):
             definir(ctypes.byref(_Chave(_APP_USER_MODEL, pid)),
                     ctypes.byref(_Valor(VT_LPWSTR, 0, 0, 0, texto)))
     finally:

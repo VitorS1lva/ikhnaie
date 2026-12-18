@@ -1,4 +1,4 @@
-"""Sobe o daemon (se preciso) e abre a janela. É o que o Ikhnaie.bat executa."""
+"""Sobe o daemon (se preciso) e abre a janela. É o que o atalho e o Ikhnaie.bat executam."""
 from __future__ import annotations
 
 import ctypes
@@ -97,7 +97,10 @@ def iniciar() -> int:
     try:
         canal = conectar()
     except RuntimeError as e:
-        print(e, file=sys.stderr)
+        if sys.stderr:
+            print(e, file=sys.stderr)
+        else:  # aberto sem console: o erro sumiria
+            ctypes.WinDLL("user32").MessageBoxW(None, str(e), "Ikhnaie", 0x10)
         return 1
     permitir_foco()
     canal.enviar({"cmd": "janela"})

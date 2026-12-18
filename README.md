@@ -9,7 +9,7 @@
 
 **Ikhnaie: fica de olho nos seus boards do Jira, avisa de cada card novo e ajuda você a resolvê-lo.**
 
-![Versão 2.5.3](https://img.shields.io/badge/vers%C3%A3o-2.5.3-011586?style=flat-square&labelColor=white)
+![Versão 2.5.4](https://img.shields.io/badge/vers%C3%A3o-2.5.4-011586?style=flat-square&labelColor=white)
 ![Windows 11](https://img.shields.io/badge/Windows-11-011586?style=flat-square&labelColor=white)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-011586?style=flat-square&labelColor=white)
 ![Jira Cloud](https://img.shields.io/badge/Jira-Cloud-011586?style=flat-square&labelColor=white)
@@ -77,7 +77,7 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
    winget install Python.Python.3.13
    ```
 2. Crie um token em [id.atlassian.com](https://id.atlassian.com/manage-profile/security/api-tokens): clique em **Create API token** (a opção sem escopos) e copie o token.
-3. Dê dois cliques em **`Ikhnaie.bat`**. Na primeira vez, ele cria o arquivo `.env` e o atalho **`Ikhnaie`**, com o ícone da estátua. O atalho abre o programa como o `.bat` e pode ser copiado para a área de trabalho. Para deixá-lo na barra de tarefas, clique com o botão direito no ícone da janela aberta e escolha **Fixar na barra de tarefas**.
+3. Dê dois cliques em **`Ikhnaie.bat`**. Na primeira vez, ele cria o arquivo `.env` e o atalho **`Ikhnaie`**, com o ícone da estátua. O atalho abre o programa sem a janela preta do `.bat` e pode ser copiado para a área de trabalho. Para deixá-lo na barra de tarefas, clique com o botão direito no ícone da janela aberta e escolha **Fixar na barra de tarefas**.
 4. Na janela, clique em **Abrir configuração** e preencha `JIRA_SITE`, `JIRA_EMAIL` e `JIRA_TOKEN`.
 5. Salve. Em alguns segundos os seus boards aparecem na janela.
 
@@ -97,7 +97,7 @@ O Jira é a primeira fonte de problemas. Outras fontes e ações virão.
 
 ## Β · Como usar
 
-Abra o **`Ikhnaie.bat`** ou o atalho. Ao abrir, a logo se desenha na tela e vai para o menu; um clique ou `Esc` pula a animação. À esquerda ficam o histórico, o relatório, as notificações, os boards e as conversas com o Claude. Cada board mostra, por coluna, os cards que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Clique em um card para [abri-lo por inteiro](#card), ou arraste-o para mudar de coluna. Com a janela estreita, no canto da tela, as colunas ficam uma sobre a outra.
+Abra pelo atalho **`Ikhnaie`**. O **`Ikhnaie.bat`** faz o mesmo, mas mostra a janela preta por um instante. Ao abrir, a logo se desenha na tela e vai para o menu; um clique ou `Esc` pula a animação. À esquerda ficam o histórico, o relatório, as notificações, os boards e as conversas com o Claude. Cada board mostra, por coluna, os cards que estão com você, sem responsável ou com alguém de `OUTROS_RESPONSAVEIS`. Clique em um card para [abri-lo por inteiro](#card), ou arraste-o para mudar de coluna. Com a janela estreita, no canto da tela, as colunas ficam uma sobre a outra.
 
 As cores dizem em que pé está cada card:
 
@@ -377,7 +377,7 @@ Tudo fica no `.env`, criado a partir do [`.env.example`](.env.example). As mudan
 | `OUTROS_RESPONSAVEIS` | Pessoas cujos cards também aparecem, separadas por vírgula |
 | `CAMPOS_DO_CARD` | Campos do card aberto, além dos que todo card tem (`Tamanho, Desenvolvedor, Revisor, Primeira resposta, Problema, Causa raiz, Solução`) |
 
-Para mais boards, continue a numeração: `BOARD_5_NOME`, `BOARD_5_COLUNAS`... Com `todas`, o que foi concluído há mais de 14 dias não aparece, como nos boards do Jira. Os boards e as colunas aparecem na janela na ordem do `.env`. Sem a linha `ALERTA`, o board avisa. Sem a linha `COR`, a cor segue a ordem dos boards.
+Para mais boards, continue a numeração: `BOARD_5_NOME`, `BOARD_5_COLUNAS`... Com `todas`, as colunas de concluídos não aparecem; para ver uma delas, escreva os nomes das colunas. Os boards e as colunas aparecem na janela na ordem do `.env`. Sem a linha `ALERTA`, o board avisa. Sem a linha `COR`, a cor segue a ordem dos boards.
 
 </details>
 
@@ -472,7 +472,7 @@ Em `TRACE`, o conteúdo completo dos cards novos vai para o arquivo. Se os cards
 - As conversas e o histórico têm conteúdo dos cards e do código, e as conversas, também as imagens que você mandar. Tudo fica só em `data/`, no seu PC, sem criptografia.
 - Se um atalho na área de trabalho ou na barra de tarefas ainda mostrar o ícone antigo, abra o Ikhnaie: ele corrige as cópias sozinho. Se o Windows demorar a mostrar o novo, tecle `F5` na área de trabalho.
 - O Windows 11 costuma esconder ícones novos. Para deixar o símbolo sempre visível, clique na seta `^` da barra de tarefas e arraste-o para fora.
-- Para usar a central de notificações, o Ikhnaie registra o próprio nome e o endereço `ikhnaie:` no Registro do Windows, só para o seu usuário (`HKCU\Software\Classes`). Se mudar o projeto de pasta, abra o `Ikhnaie.bat` uma vez para atualizar.
+- Para usar a central de notificações, o Ikhnaie registra o próprio nome e o endereço `ikhnaie:` no Registro do Windows, só para o seu usuário (`HKCU\Software\Classes`). Se mudar o projeto de pasta ou trocar o Python, abra o `Ikhnaie.bat` uma vez para atualizar isso e os atalhos.
 - Os logs antigos não são apagados automaticamente.
 - Para rodar os testes: `py -3 -m unittest`.
 

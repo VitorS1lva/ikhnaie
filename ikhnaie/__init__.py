@@ -1,3 +1,3 @@
 """Ikhnaie: daemon de resolução de problemas."""
 
-VERSAO = "2.5.3"
+VERSAO = "2.5.4"

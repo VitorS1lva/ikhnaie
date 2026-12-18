@@ -118,11 +118,19 @@ class TestApi(unittest.TestCase):
     def test_todas_as_colunas(self):
         Servidor.respostas = {
             "board": (200, {}, {"values": [{"id": 5, "name": "Suporte"}], "isLast": True}),
-            "configuration": (200, {}, CONFIG_BOARD)}
+            "configuration": (200, {}, CONFIG_BOARD | {"columnConfig": {"columns": [
+                *CONFIG_BOARD["columnConfig"]["columns"],
+                {"name": "Feito", "statuses": [{"id": "8"}]}]}}),
+            "status": (200, {}, [{"id": "3", "statusCategory": {"key": "new"}},
+                                 {"id": "8", "statusCategory": {"key": "done"}}])}
         q = self.api.quadro(Board("Suporte", ("Todas",), alertas=("a fazer",)), ())
         self.assertEqual(list(dict.fromkeys(q.colunas.values()))[-2:],
                          ["Primeira resposta", "A Fazer"])
-        self.assertIn("statusCategoryChangedDate >= -14d", q.jql)
+        self.assertNotIn("8", q.colunas)
+        self.assertIn("status IN (1, 2, 3, 4)", q.jql)
+        # Escrita pelo nome, a coluna de concluídos aparece
+        self.assertEqual(self.api.quadro(Board("Suporte", ("Feito",)), ()).colunas,
+                         {"8": "Feito"})
         self.assertEqual(q.alertas, ("A Fazer",))
         with self.assertRaises(ErroJira):
             self.api.quadro(Board("Suporte", ("todas",), alertas=("Nada",)), ())

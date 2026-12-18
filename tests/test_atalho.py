@@ -17,7 +17,21 @@ class TestAtalho(unittest.TestCase):
             self.assertIn(str(icone).encode("utf-16-le"), lnk.read_bytes())
             with mock.patch.object(atalho.subprocess, "run") as run:
                 atalho.garantir(lnk)
-            run.assert_not_called()
+                run.assert_not_called()
+                with mock.patch.object(atalho.sys, "executable", r"C:\outro\python.exe"):
+                    run.return_value.returncode = 0
+                    atalho.garantir(lnk)
+                run.assert_called_once()
+
+    def test_atalho_antigo_que_abria_o_console_e_trocado(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            lnk = Path(pasta) / "Ikhnaie.lnk"
+            lnk.write_bytes("".join(map(str, (caminhos.RAIZ / "Ikhnaie.bat",
+                                             caminhos.ASSETS / "app.ico"))).encode("utf-16-le"))
+            atalho.corrigir_copias([Path(pasta)])
+            dados = lnk.read_bytes()
+            self.assertIn(str(caminhos.RAIZ / "abrir.pyw").encode("utf-16-le"), dados)
+            self.assertNotIn("Ikhnaie.bat".encode("utf-16-le"), dados)
 
     def test_copias_com_icone_antigo_sao_corrigidas(self):
         with tempfile.TemporaryDirectory() as pasta:

@@ -45,9 +45,9 @@ Ikhnaie.bat ─> lancador ─> daemon ─┬─ monitor ─> card ─> popup
 | `ikhnaie/notificacoes.py` | Notificações de quem usa: agenda, horários vencidos, adiamento e gravação; sem interface |
 | `ikhnaie/alerta.py` | Alerta das notificações, no meio da tela, um por vez |
 | `ikhnaie/central.py` | Central de notificações do Windows: guardar, retirar e registro |
-| `ikhnaie/atalho.py` | Cria o atalho `Ikhnaie.lnk`, com o ícone, e corrige as cópias dele |
+| `ikhnaie/atalho.py` | Cria o atalho `Ikhnaie.lnk`, com o ícone e sem console, e corrige as cópias dele |
 | `ikhnaie/inicializacao.py` | Liga e desliga o início junto com o Windows |
-| `abrir.pyw` | Recebe o clique na notificação (`ikhnaie:ID`) e o início com o Windows |
+| `abrir.pyw` | Abre o programa sem console, pelo atalho; recebe o clique na notificação (`ikhnaie:ID`) e o início com o Windows |
 | `ikhnaie/servidor.py` | Servidor local da janela: arquivos, pedidos (`POST /pedir`) e eventos (SSE) |
 | `ikhnaie/ui/` | A interface: HTML, CSS e JavaScript, sem bibliotecas |
 | `ikhnaie/tema.py` | Tema escolhido e cores dos popups |
@@ -109,7 +109,7 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Campos achados pelo nome:** os ids dos campos personalizados mudam de um Jira para outro. `ficha.campos` usa o `editmeta` do card, que traz também as opções e já diz o que aquele tipo de card tem.
 - **Movimentos vêm do fluxo do Jira:** não há lista de destinos no código. Cada movimento traz os campos da tela que o Jira abriria, e a janela os pede antes.
 - **Coluna sem alerta é lembrada com outra marca** (`monitor.FORA`): assim, um card que volta a uma coluna com alerta avisa de novo. Um card que quem usa acabou de mover pela janela não avisa por 10 minutos.
-- **Concluídos só dos últimos 14 dias** com `todas`: são centenas, e a consulta se repete a cada ciclo.
+- **`todas` deixa de fora os concluídos:** o board é para o que falta fazer, e o que foi entregue está no relatório. Vale a categoria do status no Jira, e não o nome da coluna.
 - **Resposta é o último comentário não ser de quem usa:** comparar `updated` avisaria também de edições e mudanças de coluna. O estado guarda o id do último comentário avisado em cada card. A busca do Jira corta os comentários de cards longos; nesse caso, o último é pedido à parte.
 - **"Já vi" guarda o id do comentário, e não um sim ou não:** um comentário novo tem outro id, e por isso volta a contar e a avisar sem nenhuma limpeza. A janela manda o id que mostrava, e o daemon recusa se já houver outro. Fica só em `estado.json`, nunca no Jira.
 - **Relatório pelo Jira, e não pelo histórico:** o histórico só sabe do que aconteceu com o daemon aberto. A data é `statusCategoryChangedDate`, porque `resolutiondate` fica vazia em muitos fluxos. A busca pega um dia a mais de cada lado e a data deste PC decide, já que o fuso do perfil no Jira pode ser outro.
@@ -130,7 +130,7 @@ A thread principal é a única que pode tocar no Tk. As outras (`bandeja`, `ipc-
 - **Popup aberto fora da tela:** o Tk só calcula a quebra de linha de janelas já exibidas. O popup nasce fora da tela, é medido e então posicionado.
 - **Saída forçada do daemon:** em raras ocasiões o `mainloop` do Tk demorou a atender o pedido de encerrar. A causa não foi encontrada. Depois de 5 s o daemon sai à força e registra no log onde estava.
 - **Central de notificações pelo PowerShell:** a API é WinRT, que a biblioteca padrão não alcança. O script é fixo e o conteúdo vai pela entrada padrão. O clique chega por um endereço (`ikhnaie:ID`) porque receber direto exigiria um servidor COM. Como qualquer página pode abrir esse endereço, ele só mostra o popup e nunca age no card.
-- **Atalho criado pelo daemon:** o Windows não permite trocar o ícone de um `.bat`, só o de um atalho. O `Ikhnaie.lnk` guarda caminhos completos, por isso não é versionado e é refeito se o projeto mudar de pasta. Cópias na área de trabalho e na barra de tarefas são corrigidas ao abrir, porque guardam o ícone de quando foram feitas. Se `app.ico` mudar de nome, é isso que as atualiza.
+- **Atalho criado pelo daemon:** o Windows não permite trocar o ícone de um `.bat`, só o de um atalho, e todo `.bat` abre um console. Por isso o atalho chama o `pythonw` com `abrir.pyw`, e não o `.bat`, que fica para a primeira vez, para quando o Python muda de lugar e para os subcomandos. O `Ikhnaie.lnk` guarda caminhos completos, por isso não é versionado e é refeito se o projeto ou o Python mudar de pasta. Cópias na área de trabalho e na barra de tarefas são corrigidas ao abrir, porque guardam o ícone e o destino de quando foram feitas. Se `app.ico` mudar de nome, é isso que as atualiza.
 - **Início com o Windows pelo registro (`Run`):** é por usuário e dispensa administrador. O valor fica só no registro, sem cópia nas preferências, para o switch mostrar sempre a verdade, inclusive se a pessoa desativar pelo Gerenciador de Tarefas. Se a pasta mudar, o daemon refaz o caminho ao abrir. Os testes usam outra chave: nunca mexa na de quem roda.
 - **Identidade da janela:** sem um `AppUserModelID` próprio, a barra de tarefas juntaria a janela aos outros programas em Python.
 - **Conversa dentro do daemon:** é o que permite fechar a janela com o Claude trabalhando. Em troca, encerrar o daemon interrompe o Claude; a cópia de trabalho fica e a conversa pode continuar dela.

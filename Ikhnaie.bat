@@ -7,5 +7,10 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+rem Sem argumentos, abre sem prender esta janela
+if "%~1"=="" (
+    start "" pyw -3 abrir.pyw
+    exit /b
+)
 py -3 -m ikhnaie %*
 if errorlevel 1 pause
